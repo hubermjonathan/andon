@@ -1,0 +1,91 @@
+# How prq works
+
+prq is a PR inbox. Instead of a rule such as "a PR is ready when it's no longer a draft," each author decides when a PR is ready and deposits it. Agents deposit PRs too, for their human to approve first. prq keeps the inboxes, lets the team sort the flood by priority and category, and nudges people to review.
+
+## Inboxes and deposits
+
+- Each person has a private personal inbox. Each team has a team inbox, which only its members see.
+- `prq deposit` with no team puts the PR in your personal inbox. `--team <name>` puts it straight into that team's inbox.
+- A deposit into a personal inbox can name the team it's headed for with `--for`, along with that team's category and a priority. Moving it on then takes one action.
+- Agents act as their human, with the same sign-in. By convention, an agent deposits into its human's personal inbox, and the human moves each PR on. A triage agent can deposit straight into a team inbox when its human tells it to.
+- A deposit carries the PR's link, a note, a priority, and a category.
+- A PR can sit in several teams' inboxes, and each inbox treats it separately.
+- A PR leaves a team inbox when it merges or closes. It also leaves when a member of that team approves it, comments in a review, or requests changes.
+- A PR that leaves on a review goes back to its author's personal inbox if the author uses prq, or else to the depositor's. It keeps its priority and category. GitHub already tells the author about the review, so the return notifies no one.
+- The server polls GitHub every few minutes for each PR's state.
+
+## Priorities and categories
+
+One fixed scale covers every PR. The level says how soon the team reviews it, whoever wrote it.
+
+| Level | Review it                         | From the team                                                   | From another team                                                  |
+| ----- | --------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------ |
+| P0    | Drop everything. Review it now.   | Production is broken, or a hotfix waits on this review.         | Their hotfix changes our code and can't ship without our approval. |
+| P1    | Within a few working hours.       | It blocks a release cut, a backport, or a teammate's next step. | It blocks their release, or they have a deadline today.            |
+| P2    | Normal. Today or tomorrow.        | Planned work that's ready. No one is blocked yet.               | A routine change that needs our approval as code owners.           |
+| P3    | Backlog. When the queue is clear. | No one is waiting, such as a refactor or a cleanup.             | Extra work for us that blocks no one.                              |
+| Unset | Triage it first.                  | Not prioritized yet.                                            | Not prioritized yet.                                               |
+
+- Every deposit starts unset unless the depositor picks a level.
+- prq marks each PR as from the team or from another team, by its author, so people can filter on it.
+- Each team defines its own categories. Each category has a list of reviewers, and the team has a default list for PRs with no category.
+- Any member, or their agent, sets the priority and category, at deposit time or later.
+
+## Teams
+
+- Anyone signed in can create a team, and becomes its first member.
+- Every member can change every setting. There are no roles.
+- A team's settings: its members and their Slack member IDs, its categories and their reviewers, the default reviewers, its time zone, its quiet hours, mention hours, and summary hours, and its Slack channel and bot token.
+
+## Notifications
+
+- A deposit into your personal inbox notifies you.
+- A P0, P1, or P2 team deposit notifies the category's reviewers, on desktop and in Slack. The depositor and the author are left out.
+- A P0 goes out right away at any hour, with mentions.
+- A P1 or P2 waits out the team's quiet hours. When a post goes out outside mention hours, prq replies in its thread with the mentions once mention hours start, if the PR still waits.
+- Desktop notifications follow the same timing as Slack posts.
+- The summary goes out at the team's summary hours. It lists P0 to P2 by category, with counts of P3 and unset.
+- Slack reactions follow each posted PR's reviews, merge, and close.
+- Slack is an add-on that reads prq's event stream. Each team brings its own Slack bot.
+
+## Entry points
+
+- One operation table in `packages/contract` declares each operation once. The server's routes, input parsing, and reply checks come from it, and so do the typed client, the CLI commands, and the MCP tools.
+- The `prq` CLI calls the server over HTTP. `prq mcp` serves every operation as an MCP tool over stdio, with the CLI's sign-in.
+- The web UI and the desktop app use the same API.
+
+## Architecture
+
+- One server. The web UI, the desktop app, and the CLI are its clients.
+- The server is Hono on Node. It serves the API under `/api`, the web UI at `/`, an event stream over SSE, and the desktop app's download and updates.
+- Raw SQL runs on both Postgres and PGlite. Migrations run forward only, at startup.
+- An append-only events table feeds the SSE stream, the notifications, and the Slack add-on. The stream resumes from `Last-Event-ID` and sends a heartbeat every 30 seconds.
+- An in-process scheduler handles the quiet, mention, and summary hours, with idempotent keys in the database.
+- One server process runs at a time, so polling and the event stream need no cross-process coordination.
+
+## Sign-in
+
+- Sign-in uses a GitHub App with read-only pull request access. The server polls GitHub with the app's installation token.
+- The web UI and the desktop window use GitHub's web flow and get a prq session cookie. The CLI uses GitHub's device flow and gets a prq token.
+- prq drops the GitHub user token after it reads the identity, and stores its own tokens only as hashes.
+- The CLI keeps its token in a file only the user can read, with a `PRQ_TOKEN` override.
+- `prq setup github` creates the GitHub App through GitHub's manifest flow.
+
+## Desktop app
+
+- One Electron app. Its configuration sets the mode: with a server URL it's a client of that server, and without one it's in personal mode.
+- It's a thin shell that loads the UI from its server. It adds native notifications, a dock badge, a tray icon, and updates. A hidden window stays alive for the event stream.
+- Personal mode starts the same server as a child process on the app's own Node runtime, with PGlite, through your own GitHub App. Only you use it. It writes a daily dump of the database and keeps the last 7.
+- The `prq` CLI ships inside the app, on the same runtime, and the app offers to put it on your PATH.
+- The app keeps no secrets in the keychain, because an ad-hoc signature changes with every build and the keychain would prompt after each update.
+
+## Builds and releases
+
+- CI runs the checks on every PR. On a tag, it publishes `prq` to npm and attaches an ad-hoc signed macOS build to the GitHub release. No Apple account is involved.
+- An install script downloads the app with curl, which doesn't quarantine it, so Gatekeeper never checks it. The script writes the server URL to the app's configuration and puts `prq` on the PATH.
+- The app has its own updater. It downloads the new build from its server, checks the SHA-256 the server publishes, swaps the app, and relaunches. In personal mode, it updates from GitHub Releases.
+- The server, the app, and the CLI share one version number.
+
+## Deploying for a company
+
+A company runs prq by installing a pinned version of the `prq` npm package into its own image, adding the matching app build to it, and giving it a Postgres database and the GitHub App's key. That deployment lives in the company's own repo, not here.
