@@ -1,0 +1,19 @@
+{
+  "name": "prq-workspace",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.11.2",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "check": "biome check . && tsc -p . && vitest run",
+    "fmt": "biome check --write ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@types/node": "^22.20.5",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

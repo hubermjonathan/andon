@@ -1,0 +1,18 @@
+# prq
+
+prq is a PR inbox. People and their agents deposit pull requests when they judge them ready, into a personal inbox or a team's inbox, with a priority and a category. prq then nudges the team to review them. `docs/design.md` is the design, and `docs/plan.md` is the build plan, one milestone at a time.
+
+## Layout
+
+- `packages/contract`: the operation table. Each operation has a name, an HTTP method and path, a Zod input, and a Zod output. The server's routes, the CLI's commands, and the MCP tools all come from it, so add or change an operation here first.
+- `packages/server`: the Hono server and one handler for each operation, which the type check requires. The database is PGlite through raw SQL. A migration in `packages/server/migrations/` never changes after it lands.
+- `packages/cli`: the `prq` CLI and `prq mcp`. Both call the server over HTTP with the token in `~/.config/prq/token`, or in `PRQ_TOKEN`.
+- `bin/prq`: runs the CLI from a checkout.
+
+## Work here
+
+- Node 22.18 or later runs the TypeScript directly. Use only syntax that type stripping erases, so no enums, namespaces, or constructor parameter properties, and import local files with their `.ts` extension.
+- `pnpm check` runs Biome, the type check, and the tests. Run it before every commit.
+- The tests run on an in-memory PGlite. For a local server, `PRQ_DEV_LOGIN=<login> bin/prq serve` signs that login in and saves its token where the CLI reads it.
+- Keep this repo free of any one company's names, hosts, and config. A company's deployment lives in that company's own repo, on top of the published package.
+- Commit subjects are `<scope>: <description>`, 50 characters at most. Changes land through PRs, squash-merged.
