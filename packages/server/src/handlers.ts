@@ -1,6 +1,7 @@
 import type { Output } from "@prq/contract";
 import { Failure, type Handlers } from "./app.ts";
 import type { Db } from "./db.ts";
+import type { GitHub } from "./github.ts";
 
 type Row = {
   id: string;
@@ -10,6 +11,8 @@ type Row = {
   person: string | null;
   team: string | null;
   depositor: string;
+  author: string | null;
+  from_team: boolean | null;
   note: string | null;
   priority: number | null;
   category: string | null;
@@ -24,17 +27,25 @@ const deposit = (row: Row): Output<"deposit"> => ({
   person: row.person,
   team: row.team,
   depositor: row.depositor,
+  author: row.author,
+  fromTeam: row.from_team,
   note: row.note,
   priority: row.priority,
   category: row.category,
   depositedAt: row.deposited_at.toISOString(),
 });
 
+const select = `select d.*, case when d.team is null then null else exists (
+  select 1 from memberships m where m.team = d.team and m.login = d.author) end as from_team from deposits d`;
 const order = "order by priority asc nulls last, deposited_at asc, id asc";
 
 const duplicate = (error: unknown) => (error as { code?: string }).code === "23505";
 
-export function handlers(db: Db): Handlers {
+export function handlers(db: Db, github: GitHub): Handlers {
+  async function read(id: number | string) {
+    return deposit((await db.query<Row>(`${select} where d.id = $1`, [id])).rows[0] as Row);
+  }
+
   async function team(name: string): Promise<Output<"team">> {
     const found = await db.query("select 1 from teams where name = $1", [name]);
     if (!found.rows[0]) throw new Failure(404, `There's no team named ${name}`);
@@ -62,7 +73,7 @@ export function handlers(db: Db): Handlers {
   }
 
   async function owned(id: number, caller: string) {
-    const row = (await db.query<Row>("select * from deposits where id = $1", [id])).rows[0];
+    const row = (await db.query<Row>(`${select} where d.id = $1`, [id])).rows[0];
     if (!row) throw new Failure(404, `There's no deposit ${id}`);
     if (row.person !== null ? row.person !== caller : !(await team(row.team as string)).members.includes(caller)) {
       throw new Failure(404, `There's no deposit ${id}`);
@@ -119,10 +130,15 @@ export function handlers(db: Db): Handlers {
       if (target) await member(target, caller);
       await category(target, input.category);
       const [, repo, number] = input.url.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)$/) ?? [];
+      const pull = (await github.pulls([input.url])).get(input.url);
+      if (!pull) {
+        throw new Failure(400, `prq can't see ${input.url}. Check the URL, or install prq's GitHub App on its owner.`);
+      }
+      if (pull.state !== "OPEN") throw new Failure(400, `That PR is already ${pull.state.toLowerCase()}`);
       try {
-        const row = await db.query<Row>(
-          `insert into deposits (url, repo, number, person, team, depositor, note, priority, category)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning *`,
+        const row = await db.query<{ id: string }>(
+          `insert into deposits (url, repo, number, person, team, depositor, author, note, priority, category)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
           [
             input.url,
             repo,
@@ -130,12 +146,13 @@ export function handlers(db: Db): Handlers {
             input.team ? null : caller,
             target,
             caller,
+            pull.author?.login.toLowerCase() ?? null,
             input.note ?? null,
             input.priority ?? null,
             input.category ?? null,
           ],
         );
-        return deposit(row.rows[0] as Row);
+        return read((row.rows[0] as { id: string }).id);
       } catch (error) {
         if (duplicate(error)) throw new Failure(409, "That PR is already in that inbox");
         throw error;
@@ -145,22 +162,22 @@ export function handlers(db: Db): Handlers {
     async inbox({ team: name }, caller) {
       if (name) {
         await member(name, caller);
-        const rows = await db.query<Row>(`select * from deposits where person is null and team = $1 ${order}`, [name]);
+        const rows = await db.query<Row>(`${select} where person is null and team = $1 ${order}`, [name]);
         return rows.rows.map(deposit);
       }
-      const rows = await db.query<Row>(`select * from deposits where person = $1 ${order}`, [caller]);
+      const rows = await db.query<Row>(`${select} where person = $1 ${order}`, [caller]);
       return rows.rows.map(deposit);
     },
 
     async update(input, caller) {
       const row = await owned(input.id, caller);
       await category(row.team, input.category);
-      const updated = await db.query<Row>(
+      await db.query(
         `update deposits set note = coalesce($2, note), priority = coalesce($3, priority), category = coalesce($4, category)
-         where id = $1 returning *`,
+         where id = $1`,
         [input.id, input.note ?? null, input.priority ?? null, input.category ?? null],
       );
-      return deposit(updated.rows[0] as Row);
+      return read(input.id);
     },
 
     async move(input, caller) {
@@ -171,11 +188,11 @@ export function handlers(db: Db): Handlers {
       await member(target, caller);
       await category(target, row.category ?? undefined);
       try {
-        const moved = await db.query<Row>("update deposits set person = null, team = $2 where id = $1 returning *", [
+        await db.query("update deposits set person = null, team = $2, deposited_at = now() where id = $1", [
           input.id,
           target,
         ]);
-        return deposit(moved.rows[0] as Row);
+        return read(input.id);
       } catch (error) {
         if (duplicate(error)) throw new Failure(409, `That PR is already in ${target}'s inbox`);
         throw error;

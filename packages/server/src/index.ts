@@ -1,29 +1,38 @@
 import { once } from "node:events";
-import { mkdir, writeFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { dirname } from "node:path";
 import { serve as listen } from "@hono/node-server";
-import { createApp, createSession } from "./app.ts";
+import { createApp } from "./app.ts";
 import { openDb } from "./db.ts";
+import type { GitHub } from "./github.ts";
+import { poll } from "./poll.ts";
+
+export { connect, github, loadApp } from "./github.ts";
 
 type ServeOptions = {
   port: number;
   host: string;
   dataDir?: string;
-  devLogin?: string;
-  tokenFile: string;
+  github: GitHub;
 };
+
+const every = 2 * 60 * 1000;
 
 export async function serve(options: ServeOptions) {
   const db = await openDb(options.dataDir);
-  if (options.devLogin) {
-    const token = await createSession(db, options.devLogin);
-    await mkdir(dirname(options.tokenFile), { recursive: true, mode: 0o700 });
-    await writeFile(options.tokenFile, `${token}\n`, { mode: 0o600 });
-  }
-  const server = listen({ fetch: createApp(db).fetch, port: options.port, hostname: options.host }) as Server;
+  const server = listen({
+    fetch: createApp(db, options.github).fetch,
+    port: options.port,
+    hostname: options.host,
+  }) as Server;
   if (!server.listening) await once(server, "listening");
+  let timer: NodeJS.Timeout | undefined;
+  const loop = async () => {
+    await poll(db, options.github).catch((error: unknown) => console.error("prq: polling GitHub failed:", error));
+    if (server.listening) timer = setTimeout(loop, every);
+  };
+  server.on("close", () => clearTimeout(timer));
+  void loop();
   const { port } = server.address() as AddressInfo;
   return { server, url: `http://${options.host}:${port}` };
 }

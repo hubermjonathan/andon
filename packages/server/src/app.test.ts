@@ -1,18 +1,29 @@
 import { type Input, type Name, type Output, operations, request } from "@prq/contract";
-import { beforeEach, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { createApp, createSession } from "./app.ts";
-import { openDb } from "./db.ts";
+import { type Db, openDb } from "./db.ts";
+import { fakeGitHub } from "./fake-github.ts";
+import { poll } from "./poll.ts";
 
-const pr = (n: number) => `https://github.com/acme/app/pull/${n}`;
+let fake: Awaited<ReturnType<typeof fakeGitHub>>;
+beforeAll(async () => {
+  fake = await fakeGitHub();
+});
+afterAll(() => fake.close());
 
+const pr = (n: number, author = "cy") => fake.open(`https://github.com/acme/app/pull/${n}`, author);
+const later = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+
+let db: Db;
 let as: (
   login: "ana" | "bo",
 ) => <N extends Name>(name: N, input: Input<N>) => Promise<{ status: number; body: Output<N> }>;
 let app: ReturnType<typeof createApp>;
 
 beforeEach(async () => {
-  const db = await openDb();
-  app = createApp(db);
+  fake.pulls.clear();
+  db = await openDb();
+  app = createApp(db, fake.github);
   const tokens = { ana: await createSession(db, "ana"), bo: await createSession(db, "bo") };
   as = (login) => async (name, input) => {
     const operation = operations[name];
@@ -34,6 +45,42 @@ describe("sign-in", () => {
 
   test("serves health without a token", async () => {
     expect((await app.request("/healthz")).status).toBe(200);
+  });
+
+  test("the device flow signs the GitHub user in, by their lowercase login", async () => {
+    fake.signInAs("Ana");
+    const post = (path: string, body: unknown = {}) =>
+      app.request(path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const start = await (await post("/auth/device")).json();
+    expect(start.user_code).toBe("WDJB-MJHT");
+    expect((await post("/auth/device/token", { device_code: start.device_code })).status).toBe(202);
+    const done = await (await post("/auth/device/token", { device_code: start.device_code })).json();
+    expect(done.login).toBe("ana");
+    const me = await app.request("/api/me", { headers: { authorization: `Bearer ${done.token}` } });
+    expect(await me.json()).toMatchObject({ login: "ana" });
+  });
+
+  test("the web flow checks its state and sets a session cookie", async () => {
+    const start = await app.request("/auth/github");
+    const location = new URL(start.headers.get("location") ?? "");
+    expect(`${location.origin}${location.pathname}`).toBe(`${fake.url}/login/oauth/authorize`);
+    const state = location.searchParams.get("state") ?? "";
+    const cookie = start.headers.get("set-cookie")?.split(";")[0] ?? "";
+    expect(cookie).toBe(`prq_state=${state}`);
+    const code = fake.code("Ana");
+    expect((await app.request(`/auth/github/callback?code=${code}&state=wrong`, { headers: { cookie } })).status).toBe(
+      400,
+    );
+    const done = await app.request(`/auth/github/callback?code=${code}&state=${state}`, { headers: { cookie } });
+    expect(done.headers.get("location")).toBe("/api/me");
+    const session = done.headers.get("set-cookie")?.split(";")[0] ?? "";
+    expect(await (await app.request("/api/me", { headers: { cookie: session } })).json()).toMatchObject({
+      login: "ana",
+    });
   });
 });
 
@@ -103,5 +150,82 @@ describe("teams", () => {
     const made = await as("ana")("deposit", { url: pr(1), team: "web" });
     const updated = await as("bo")("update", { id: made.body.id, priority: 0, note: "hotfix" });
     expect(updated.body).toMatchObject({ priority: 0, note: "hotfix" });
+  });
+});
+
+describe("GitHub", () => {
+  beforeEach(async () => {
+    await as("ana")("createTeam", { name: "web" });
+    await as("ana")("addMember", { team: "web", login: "bo" });
+  });
+
+  const merged = (url: string) =>
+    fake.pulls.set(url, { state: "MERGED", author: { login: "cy" }, reviews: { nodes: [] } });
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+  test("a deposit records the PR's author, and whether they're on the team", async () => {
+    const fromBo = await as("ana")("deposit", { url: pr(1, "Bo"), team: "web" });
+    expect(fromBo.body).toMatchObject({ author: "bo", fromTeam: true });
+    expect((await as("ana")("deposit", { url: pr(2), team: "web" })).body).toMatchObject({
+      author: "cy",
+      fromTeam: false,
+    });
+    expect((await as("ana")("deposit", { url: pr(3) })).body).toMatchObject({ author: "cy", fromTeam: null });
+  });
+
+  test("refuses a PR prq can't see, and one that's already merged", async () => {
+    pr(1);
+    expect((await as("ana")("deposit", { url: "https://github.com/other/app/pull/1" })).status).toBe(400);
+    expect((await as("ana")("deposit", { url: "https://github.com/acme/app/pull/9" })).status).toBe(400);
+    merged("https://github.com/acme/app/pull/2");
+    const refused = await as("ana")("deposit", { url: "https://github.com/acme/app/pull/2" });
+    expect(refused).toMatchObject({ status: 400, body: { error: "That PR is already merged" } });
+  });
+
+  test("a merge takes the PR out of every inbox", async () => {
+    const url = pr(1);
+    await as("ana")("deposit", { url, team: "web" });
+    await as("bo")("deposit", { url });
+    merged(url);
+    await poll(db, fake.github);
+    expect((await as("ana")("inbox", { team: "web" })).body).toHaveLength(0);
+    expect((await as("bo")("inbox", {})).body).toHaveLength(0);
+  });
+
+  test("a member's review sends the PR back to its author, until they move it back", async () => {
+    await as("ana")("addCategory", { team: "web", name: "be" });
+    const url = pr(1, "bo");
+    const made = await as("ana")("deposit", { url, team: "web", priority: 1, category: "be" });
+    await wait();
+    fake.open(url, "bo", [{ author: { login: "Ana" }, state: "APPROVED", submittedAt: new Date().toISOString() }]);
+    await poll(db, fake.github);
+    expect((await as("ana")("inbox", { team: "web" })).body).toHaveLength(0);
+    expect((await as("bo")("inbox", {})).body).toMatchObject([
+      { id: made.body.id, person: "bo", team: "web", priority: 1, category: "be" },
+    ]);
+    await wait();
+    await as("bo")("move", { id: made.body.id });
+    await poll(db, fake.github);
+    expect((await as("ana")("inbox", { team: "web" })).body).toHaveLength(1);
+  });
+
+  test("ignores a review from before the deposit, from outside the team, or by the author", async () => {
+    const url = pr(1, "bo");
+    await as("ana")("deposit", { url, team: "web" });
+    fake.open(url, "bo", [
+      { author: { login: "ana" }, state: "APPROVED", submittedAt: later(-5) },
+      { author: { login: "zed" }, state: "CHANGES_REQUESTED", submittedAt: later(1) },
+      { author: { login: "bo" }, state: "COMMENTED", submittedAt: later(1) },
+    ]);
+    await poll(db, fake.github);
+    expect((await as("ana")("inbox", { team: "web" })).body).toHaveLength(1);
+  });
+
+  test("sends the PR back to its depositor when its author doesn't use prq", async () => {
+    const url = pr(1, "zed");
+    await as("ana")("deposit", { url, team: "web" });
+    fake.open(url, "zed", [{ author: { login: "bo" }, state: "COMMENTED", submittedAt: later(1) }]);
+    await poll(db, fake.github);
+    expect((await as("ana")("inbox", {})).body).toMatchObject([{ person: "ana", team: "web" }]);
   });
 });

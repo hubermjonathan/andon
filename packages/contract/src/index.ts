@@ -6,7 +6,10 @@ const name = z
     /^[a-z0-9][a-z0-9-]{0,38}$/,
     "Use up to 39 lowercase letters, digits, and dashes, starting with a letter or digit",
   );
-const login = z.string().regex(/^[A-Za-z0-9-]{1,39}$/, "A GitHub login");
+const login = z
+  .string()
+  .regex(/^[A-Za-z0-9-]{1,39}$/, "A GitHub login")
+  .toLowerCase();
 const id = z.coerce.number().int().positive();
 
 const Priority = z.coerce
@@ -34,6 +37,8 @@ const Deposit = z.strictObject({
     .nullable()
     .describe("The team whose inbox it's in, or for a personal deposit, the team it's headed for"),
   depositor: z.string(),
+  author: z.string().nullable().describe("Who opened the PR on GitHub"),
+  fromTeam: z.boolean().nullable().describe("Whether the PR's author is on the deposit's team, or null with no team"),
   note: z.string().nullable(),
   priority: z.number().int().nullable(),
   category: z.string().nullable(),

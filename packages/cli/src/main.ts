@@ -1,6 +1,8 @@
 #!/usr/bin/env node
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { type Name, operations } from "@prq/contract";
-import { ApiFailure, call, tokenFile } from "./client.ts";
+import { ApiFailure, call, home, saveToken, send, url } from "./client.ts";
 
 const kebab = (name: string) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 const camel = (flag: string) => flag.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase());
@@ -26,28 +28,61 @@ function usage() {
     lines.push(`  ${[kebab(name), ...options].join(" ")}`, `      ${operation.description}`);
   }
   lines.push(
-    "  serve [--port 7788] [--host 127.0.0.1] [--data <dir>]",
-    "      Run the prq server. PRQ_DEV_LOGIN=<login> signs that login in and saves its token.",
+    "  login",
+    "      Sign in with GitHub, and save your token for the CLI and MCP",
+    "  setup github [--url <server url>] [--public]",
+    "      Create the GitHub App the prq server signs in and reads PRs with. --public lets other accounts install it.",
+    "  serve [--port 7788] [--host 127.0.0.1] [--data <dir>] [--github-app <file>]",
+    "      Run the prq server",
     "  mcp",
     "      Serve every command as an MCP tool over stdio",
   );
   return lines.join("\n");
 }
 
+const appFile = join(home, "github-app.json");
+
+async function login() {
+  const start = (await send("POST", "/auth/device")).reply as {
+    device_code: string;
+    user_code: string;
+    verification_uri: string;
+    interval: number;
+  };
+  console.error(`To sign in, open ${start.verification_uri} and enter ${start.user_code}`);
+  let interval = start.interval;
+  for (;;) {
+    await sleep(interval * 1000);
+    const { status, reply } = await send("POST", "/auth/device/token", { device_code: start.device_code });
+    const answer = reply as { interval?: number; token: string; login: string };
+    if (status === 202) {
+      interval = answer.interval ?? interval;
+      continue;
+    }
+    await saveToken(answer.token);
+    return console.error(`Signed in as ${answer.login}`);
+  }
+}
+
 async function main([command, ...args]: string[]) {
   if (!command || command === "help" || command === "--help") return console.log(usage());
   if (command === "mcp") return (await import("./mcp.ts")).serveMcp();
+  if (command === "login") return login();
+  if (command === "setup" && args[0] === "github") {
+    const options = flags(args.slice(1).filter((arg) => arg !== "--public"));
+    const { setupGitHub } = await import("./setup.ts");
+    return setupGitHub({ serverUrl: options.url ?? url, public: args.includes("--public"), file: appFile });
+  }
   if (command === "serve") {
     const options = flags(args);
-    const { serve } = await import("@prq/server");
-    const { url } = await serve({
+    const { connect, loadApp, serve } = await import("@prq/server");
+    const served = await serve({
       port: Number(options.port ?? 7788),
       host: options.host ?? "127.0.0.1",
       dataDir: options.data,
-      devLogin: process.env.PRQ_DEV_LOGIN,
-      tokenFile,
+      github: connect(await loadApp(options.githubApp ?? appFile)),
     });
-    return console.error(`prq is serving on ${url}`);
+    return console.error(`prq is serving on ${served.url}`);
   }
   const name = camel(command);
   if (!Object.hasOwn(operations, name)) throw new Error(`There's no command ${command}. Run prq help to list them.`);
