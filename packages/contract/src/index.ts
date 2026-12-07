@@ -54,10 +54,12 @@ const Team = z.strictObject({
 
 const Me = z.strictObject({ login: z.string(), teams: z.array(z.string()) });
 
+export const eventKinds = ["deposited", "updated", "moved", "returned", "left", "team"] as const;
+
 const DepositEvent = z.strictObject({
   id: z.number().int(),
   at: z.string(),
-  kind: z.enum(["deposited", "updated", "moved", "returned", "left"]),
+  kind: z.enum(eventKinds).exclude(["team"]),
   team: z.string().nullable().describe("The team inbox it changed"),
   person: z.string().nullable().describe("The personal inbox it changed"),
   deposit: Deposit,

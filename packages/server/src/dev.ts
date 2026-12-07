@@ -1,7 +1,9 @@
 import { rmSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { build, type Rolldown } from "vite";
 import { fakeGitHub } from "./fake-github.ts";
 import { serve } from "./index.ts";
 
@@ -30,12 +32,26 @@ fake.pulls.set(`${pulls}/4`, {
   reviews: { nodes: [] },
 });
 
+const web = join(dir, "web");
+const watcher = (await build({
+  configFile: fileURLToPath(new URL("../../web/vite.config.ts", import.meta.url)),
+  logLevel: "warn",
+  build: { outDir: web, emptyOutDir: true, watch: {} },
+})) as Rolldown.RolldownWatcher;
+await new Promise<void>((built) =>
+  watcher.on("event", (event) => {
+    if (event.code === "END") built();
+  }),
+);
+
 const { url } = await serve({
   port: Number(values.port),
   host: "127.0.0.1",
   dataDir: join(dir, "data"),
+  web,
   github: fake.github,
 });
+fake.callbackTo(`${url}/auth/github/callback`);
 
 const post = async <T>(path: string, body: unknown = {}) => {
   const response = await fetch(new URL(path, url), {
@@ -58,6 +74,7 @@ for (const login of users) {
 await writeFile(urlFile, `${url}\n`);
 
 console.log(`prq is serving on ${url}, against a fake GitHub, with its data in ${join(dir, "data")}.`);
+console.log(`Open ${url} in a browser and sign in as ana, bo, or cy. The web UI rebuilds when you change it.`);
 console.log(`Signed in as ${users.join(", ")}. To act as ana: PRQ_URL=${url} PRQ_HOME=${join(dir, "ana")} bin/prq me`);
 console.log(`Open PRs: ${pulls}/1 by ana, ${pulls}/2 by bo, and ${pulls}/3 by cy. Merged: ${pulls}/4.`);
 console.log("The app is installed only on acme, so prq can't see a PR such as https://github.com/other/app/pull/1.");

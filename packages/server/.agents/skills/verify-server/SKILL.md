@@ -46,8 +46,10 @@ Start `pnpm dev` as a background process, and check each branch the change touch
 - With no token, `/api/me` answers 401: `curl -s -o /dev/null -w '%{http_code}\n' "$(cat .scratch/dev/url)/api/me"`.
 - A bearer token and the `prq_session` cookie both sign in: `curl -s -b "prq_session=$(cat .scratch/dev/bo/token)" "$(cat .scratch/dev/url)/api/me"`.
 - `/auth/github` redirects to GitHub's authorize URL and sets `prq_state`: `curl -si "$(cat .scratch/dev/url)/auth/github"`. Cookies are `Secure` only behind HTTPS, so add `-H 'x-forwarded-proto: https'` to see the flag.
+- `POST /auth/sign-out` with the cookie answers 204, and the same cookie then gets a 401 from `/api/me`.
+- Any other path outside `/api` and `/auth` answers with the web UI's page, and a missing file such as `/assets/missing.js` answers 404.
 
-The rest of the browser sign-in needs real GitHub, in the `verify-github` skill.
+The dev server's fake GitHub has a sign-in page, so the whole browser sign-in runs on the dev server. The `verify-web` skill drives it in a browser. The `verify-github` skill runs it on real GitHub.
 
 **Done when:** each branch the change touches answers as you expect.
 

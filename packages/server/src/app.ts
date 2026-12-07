@@ -1,7 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { extname, join, normalize } from "node:path";
 import { eventStream, type Name, type Operation, type Output, operations, type Parsed } from "@prq/contract";
 import { type Context, Hono } from "hono";
-import { getCookie, setCookie } from "hono/cookie";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { Db } from "./db.ts";
@@ -39,7 +41,17 @@ const cookie = (c: Context) => ({
   secure: new URL(c.req.url).protocol === "https:" || c.req.header("x-forwarded-proto") === "https",
 });
 
-export function createApp(db: Db, github: GitHub) {
+const types: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+};
+
+export function createApp(db: Db, github: GitHub, web?: string) {
   const app = new Hono<{ Variables: { caller: string } }>();
   app.onError((error, c) => {
     if (error instanceof Failure) return c.json({ error: error.message }, error.status);
@@ -76,7 +88,13 @@ export function createApp(db: Db, github: GitHub) {
     if (!reply.access_token) throw new Failure(400, reply.error_description ?? "GitHub refused the sign-in");
     const { token } = await signIn(reply.access_token);
     setCookie(c, "prq_session", token, { ...cookie(c), path: "/", maxAge: 60 * 60 * 24 * 365 });
-    return c.redirect("/api/me");
+    return c.redirect("/");
+  });
+  app.post("/auth/sign-out", async (c) => {
+    const token = getCookie(c, "prq_session");
+    if (token) await db.query("delete from sessions where token_hash = $1", [hash(token)]);
+    deleteCookie(c, "prq_session", { path: "/" });
+    return c.body(null, 204);
   });
 
   app.use("/api/*", async (c, next) => {
@@ -122,6 +140,18 @@ export function createApp(db: Db, github: GitHub) {
       return c.json(operation.output.parse(await handle[name]?.(input.data, c.get("caller"))));
     });
   }
+  app.get("*", async (c, next) => {
+    const path = normalize(c.req.path);
+    if (!web || /^\/(api|auth)(\/|$)/.test(path)) return next();
+    if (extname(path)) {
+      const asset = await readFile(join(web, path)).catch(() => null);
+      if (!asset) return next();
+      return c.body(asset, 200, { "content-type": types[extname(path)] ?? "application/octet-stream" });
+    }
+    const page = await readFile(join(web, "index.html")).catch(() => null);
+    if (!page) return c.text("The web UI isn't built yet. Run pnpm build.", 503);
+    return c.body(page, 200, { "content-type": types[".html"] as string, "cache-control": "no-cache" });
+  });
   app.notFound((c) => c.json({ error: "Not found" }, 404));
   return app;
 }

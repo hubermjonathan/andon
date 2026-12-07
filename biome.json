@@ -11,5 +11,10 @@
   },
   "files": {
     "includes": ["**", "!**/SKILL.md"]
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
   }
 }

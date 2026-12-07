@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { eventStream, type Input, type Name, type Output, operations, request, type StreamEvent } from "@prq/contract";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { createApp, createSession } from "./app.ts";
@@ -77,11 +80,48 @@ describe("sign-in", () => {
       400,
     );
     const done = await app.request(`/auth/github/callback?code=${code}&state=${state}`, { headers: { cookie } });
-    expect(done.headers.get("location")).toBe("/api/me");
+    expect(done.headers.get("location")).toBe("/");
     const session = done.headers.get("set-cookie")?.split(";")[0] ?? "";
     expect(await (await app.request("/api/me", { headers: { cookie: session } })).json()).toMatchObject({
       login: "ana",
     });
+  });
+
+  test("signing out ends the session", async () => {
+    const cookie = `prq_session=${tokens.ana}`;
+    const out = await app.request("/auth/sign-out", { method: "POST", headers: { cookie } });
+    expect(out.status).toBe(204);
+    expect(out.headers.get("set-cookie")).toMatch(/^prq_session=;/);
+    expect((await app.request("/api/me", { headers: { cookie } })).status).toBe(401);
+  });
+});
+
+describe("web UI", () => {
+  test("serves its files, and its page for every other path outside the API", async () => {
+    const web = await mkdtemp(join(tmpdir(), "prq-web-"));
+    await mkdir(join(web, "assets"));
+    await writeFile(join(web, "index.html"), "<p>prq</p>");
+    await writeFile(join(web, "assets", "app.js"), "run()");
+    const served = createApp(db, fake.github, web);
+    const script = await served.request("/assets/app.js");
+    expect([script.headers.get("content-type"), await script.text()]).toEqual(["text/javascript", "run()"]);
+    for (const path of ["/", "/teams/web", "/teams/web/settings/members"]) {
+      expect(await (await served.request(path)).text()).toBe("<p>prq</p>");
+    }
+    expect(await (await served.request("/assets/../../etc/passwd")).text()).toBe("<p>prq</p>");
+    expect((await served.request("/assets/missing.js")).status).toBe(404);
+    expect(
+      await (await served.request("/api/nope", { headers: { authorization: `Bearer ${tokens.ana}` } })).json(),
+    ).toEqual({
+      error: "Not found",
+    });
+    expect((await served.request("/auth/nope")).status).toBe(404);
+  });
+
+  test("says how to build the UI when it isn't built", async () => {
+    const served = createApp(db, fake.github, await mkdtemp(join(tmpdir(), "prq-web-")));
+    const page = await served.request("/");
+    expect([page.status, await page.text()]).toEqual([503, "The web UI isn't built yet. Run pnpm build."]);
   });
 });
 
