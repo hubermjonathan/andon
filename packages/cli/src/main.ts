@@ -2,6 +2,7 @@
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Name, operations } from "@prq/contract";
+import { z } from "zod";
 import { ApiFailure, call, home, saveToken, send, url } from "./client.ts";
 
 const kebab = (name: string) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
@@ -19,12 +20,23 @@ function flags(args: string[]) {
   return parsed;
 }
 
+const list = (field: z.ZodType | undefined) =>
+  (field instanceof z.ZodOptional ? field.unwrap() : field) instanceof z.ZodArray;
+
+function input(name: Name, values: Record<string, string>) {
+  const shape: Record<string, z.ZodType> = operations[name].input.shape;
+  return Object.fromEntries(
+    Object.entries(values).map(([key, value]) => [key, list(shape[key]) ? value.split(",").filter(Boolean) : value]),
+  );
+}
+
 function usage() {
   const lines = ["Usage: prq <command> [--flag value ...]", ""];
   for (const [name, operation] of Object.entries(operations)) {
-    const options = Object.entries(operation.input.shape).map(([key, field]) =>
-      field.safeParse(undefined).success ? `[--${kebab(key)}]` : `--${kebab(key)}`,
-    );
+    const options = Object.entries(operation.input.shape as Record<string, z.ZodType>).map(([key, field]) => {
+      const flag = list(field) ? `--${kebab(key)} a,b` : `--${kebab(key)}`;
+      return field.safeParse(undefined).success ? `[${flag}]` : flag;
+    });
     lines.push(`  ${[kebab(name), ...options].join(" ")}`, `      ${operation.description}`);
   }
   lines.push(
@@ -86,7 +98,7 @@ async function main([command, ...args]: string[]) {
   }
   const name = camel(command);
   if (!Object.hasOwn(operations, name)) throw new Error(`There's no command ${command}. Run prq help to list them.`);
-  console.log(JSON.stringify(await call(name as Name, flags(args) as never), null, 2));
+  console.log(JSON.stringify(await call(name as Name, input(name as Name, flags(args)) as never), null, 2));
 }
 
 main(process.argv.slice(2)).catch((error: unknown) => {

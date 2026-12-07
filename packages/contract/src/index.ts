@@ -19,6 +19,19 @@ const Priority = z.coerce
   .max(3)
   .describe("0 now, 1 within a few working hours, 2 today or tomorrow, 3 backlog");
 
+const Priorities = z.array(Priority);
+
+const TimeZone = z.string().refine((zone) => {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}, "An IANA time zone, such as America/Los_Angeles");
+
+const Time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "A 24-hour time, such as 19:00");
+
 const PullRequestUrl = z
   .url()
   .regex(
@@ -46,10 +59,21 @@ const Deposit = z.strictObject({
   depositedAt: z.string(),
 });
 
+const Category = z.strictObject({
+  name: z.string(),
+  reviewers: z.array(z.string()).describe("Who reviews its PRs. Empty means the team's default reviewers"),
+});
+
 const Team = z.strictObject({
   name: z.string(),
   members: z.array(z.string()),
-  categories: z.array(z.string()),
+  categories: z.array(Category),
+  reviewers: z.array(z.string()).describe("Who reviews PRs with no category. Empty means every member"),
+  timeZone: z.string(),
+  quietStart: z.string().describe("When quiet hours start, in the team's time zone"),
+  quietEnd: z.string().describe("When quiet hours end. The same as quietStart means no quiet hours"),
+  notify: z.array(z.number().int()).describe("The priorities that notify the reviewers"),
+  skipQuietHours: z.array(z.number().int()).describe("The priorities that notify right away, even in quiet hours"),
 });
 
 const Me = z.strictObject({ login: z.string(), teams: z.array(z.string()) });
@@ -104,13 +128,13 @@ export const operations = {
     method: "POST",
     path: "/api/teams",
     description: "Create a team, with you as its first member",
-    input: z.strictObject({ name }),
+    input: z.strictObject({ name, timeZone: TimeZone.optional().describe("The team's time zone. Defaults to UTC") }),
     output: Team,
   },
   team: {
     method: "GET",
     path: "/api/teams/:team",
-    description: "Show a team's members and categories",
+    description: "Show a team's members, categories, reviewers, and when it notifies",
     input: z.strictObject({ team: name }),
     output: Team,
   },
@@ -126,6 +150,32 @@ export const operations = {
     path: "/api/teams/:team/categories",
     description: "Add a category to a team you're in",
     input: z.strictObject({ team: name, name }),
+    output: Team,
+  },
+  updateTeam: {
+    method: "PATCH",
+    path: "/api/teams/:team",
+    description: "Change a team's default reviewers, time zone, quiet hours, or which priorities notify",
+    input: z.strictObject({
+      team: name,
+      reviewers: z.array(login).optional().describe("Who reviews PRs with no category. Empty means every member"),
+      timeZone: TimeZone.optional(),
+      quietStart: Time.optional(),
+      quietEnd: Time.optional(),
+      notify: Priorities.optional().describe("The priorities that notify the reviewers"),
+      skipQuietHours: Priorities.optional().describe("The priorities that notify right away, even in quiet hours"),
+    }),
+    output: Team,
+  },
+  updateCategory: {
+    method: "PATCH",
+    path: "/api/teams/:team/categories/:category",
+    description: "Set who reviews a category's PRs",
+    input: z.strictObject({
+      team: name,
+      category: name,
+      reviewers: z.array(login).describe("Empty means the team's default reviewers"),
+    }),
     output: Team,
   },
   deposit: {

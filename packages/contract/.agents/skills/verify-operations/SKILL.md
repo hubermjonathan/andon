@@ -41,3 +41,4 @@ For each branch, record the command and its output, trimmed to the lines that sh
 - A refusal is a 400, 403, 404, or 409 with an `error` message. Any other failure is a 500, and the dev server's output has the stack.
 - `bin/prq help` shows a flag as optional only when its Zod field accepts `undefined`.
 - Logins are lowercase everywhere inside prq, so try an input with a capital letter in it.
+- The CLI sends each flag as a string, or a list of strings for a list, and the contract's `z.coerce` makes numbers of them. A list of numbers needs coerced items, as `Priorities` has.

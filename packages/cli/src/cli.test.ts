@@ -43,6 +43,12 @@ test("the CLI deposits a PR and lists it, signed in with the token prq login sav
   expect(JSON.parse((await prq("inbox")).stdout)).toHaveLength(1);
 });
 
+test("the CLI takes a list as values split by commas", async () => {
+  await prq("create-team", "--name", "lists");
+  const changed = await prq("update-team", "--team", "lists", "--notify", "0,1", "--skip-quiet-hours", "");
+  expect(JSON.parse(changed.stdout)).toMatchObject({ notify: [0, 1], skipQuietHours: [] });
+});
+
 test("the CLI reports the server's error and exits 1", async () => {
   const failed = await prq("deposit", "--url", "https://example.com");
   expect(failed.code).toBe(1);
@@ -53,6 +59,7 @@ test("help lists every operation as a command", async () => {
   const help = await prq("help");
   expect(help.stdout).toMatch(/create-team --name/);
   expect(help.stdout).toMatch(/deposit --url \[--team\] \[--for\]/);
+  expect(help.stdout).toMatch(/update-category --team --category --reviewers a,b/);
 });
 
 test("MCP serves every operation as a tool that calls the server", async () => {

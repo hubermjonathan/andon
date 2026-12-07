@@ -24,6 +24,7 @@ const paths = {
     "M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z",
     "M7.5 7.5h.01",
   ],
+  clock: ["M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z", "M12 6v6l4 2"],
   out: ["M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4", "m16 17 5-5-5-5", "M21 12H9"],
 };
 
@@ -74,7 +75,10 @@ export const field =
 
 export function Avatar({ login }: { login: string }) {
   return (
-    <span className="inline-grid size-5 flex-none place-items-center rounded-full bg-primary/15 font-semibold text-[10px] text-primary uppercase">
+    <span
+      aria-hidden="true"
+      className="inline-grid size-5 flex-none place-items-center rounded-full bg-primary/15 font-semibold text-[10px] text-primary uppercase"
+    >
       {login[0]}
     </span>
   );
@@ -100,6 +104,11 @@ export function PriorityBadge({ priority }: { priority: number | null }) {
   );
 }
 
+const group = "inline-flex w-max gap-0.5 rounded-lg border bg-background p-0.5";
+
+const segment = (on: boolean, priority: number | null) =>
+  `h-6 rounded-md px-2 font-medium text-xs ${on ? `bg-popover text-foreground shadow-xs ring-1 ring-border ${color(priority)}` : "text-muted-foreground hover:text-foreground"}`;
+
 export function PriorityPicker({
   value,
   onChange,
@@ -113,16 +122,47 @@ export function PriorityPicker({
       key={label}
       aria-pressed={value === priority}
       onClick={() => onChange(priority ?? undefined)}
-      className={`h-6 rounded-md px-2 font-medium text-xs ${value === priority ? `bg-popover text-foreground shadow-xs ring-1 ring-border ${color(priority)}` : "text-muted-foreground hover:text-foreground"}`}
+      className={segment(value === priority, priority)}
     >
       {label}
     </button>
   );
   return (
-    <div className="inline-flex w-max gap-0.5 rounded-lg border bg-background p-0.5">
+    <div className={group}>
       {option(null, "Unset")}
       {levels.map(({ priority }) => option(priority, `P${priority}`))}
     </div>
+  );
+}
+
+export function PriorityToggles({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: number[];
+  value: number[];
+  onChange: (priorities: number[]) => void;
+}) {
+  return (
+    <fieldset aria-label={label} className={group}>
+      {options.map((priority) => {
+        const on = value.includes(priority);
+        return (
+          <button
+            type="button"
+            key={priority}
+            aria-pressed={on}
+            onClick={() => onChange(on ? value.filter((p) => p !== priority) : [...value, priority].sort())}
+            className={segment(on, priority)}
+          >
+            P{priority}
+          </button>
+        );
+      })}
+    </fieldset>
   );
 }
 
