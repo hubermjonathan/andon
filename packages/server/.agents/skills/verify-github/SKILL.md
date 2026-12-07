@@ -37,9 +37,9 @@ The tests and the dev server run on `fake-github.ts`, so a fake that answers dif
 This step needs the GitHub App's keys in `~/.config/prq/github-app.json`. If that file is missing, stop and ask the human to create the app. Run `bin/prq setup github` as a background process and give them the link it prints, because the browser steps are theirs.
 
 1. Start `bin/prq serve --data .scratch/real/data` as a background process.
-2. Sign in with `PRQ_HOME=.scratch/real bin/prq login`, which leaves the human's own token in `~/.config/prq` alone. Give the human the code and the link it prints.
-3. With `PRQ_HOME=.scratch/real`, run each branch the change touches against real PRs: an open PR in a repo the app is installed on, a merged PR, and a PR in a repo the app can't see.
-4. For polling, restart the server, which polls at startup, and read the inbox. To see a merge, a close, or a review, ask the human first and use a PR they pick, because each of those changes something on GitHub.
+2. Sign in with `PRQ_HOME=.scratch/real bin/prq login`, which leaves the human's own token in `~/.config/prq` alone. Give the human the code and the link it prints. For the web sign-in, ask the human to open `http://127.0.0.1:7788/auth/github` in a browser on this machine. It ends on `/api/me`, showing their login.
+3. With `PRQ_HOME=.scratch/real`, run each branch the change touches against real PRs: an open PR in a repo the app is installed on, a merged PR, a PR in a private repo the installation leaves out, and a PR whose owner hasn't installed the app.
+4. For polling, restart the server, which polls at startup, and read the inbox. To see the poll remove a PR without changing GitHub, stop the server, insert a deposit of a merged PR into its database with PGlite, and start it again. PGlite imports only from `packages/server`, so run that script from there with the data folder's absolute path. To see a merge, a close, or a review, ask the human first and use a PR they pick, because each of those changes something on GitHub.
 5. Stop the server.
 
 **Done when:** each GitHub call the change touches has run against real GitHub with the result you expected.
@@ -52,6 +52,6 @@ Record the `gh api` comparisons and the real run's commands and output, trimmed 
 
 - The app's device flow stays off until someone turns it on in the app's settings, because a manifest can't. Until then, `prq login` fails.
 - A private GitHub App installs only on the account that owns it. To install it on an organization you don't own, create it with `bin/prq setup github --public`.
-- GitHub answers with no PR, not an error, for a repo the app isn't installed on, so prq refuses the deposit as one it can't see.
+- An installation token reads every public repo, including ones the installation leaves out. GitHub answers with no PR, not an error, only for a private repo the installation leaves out. An owner who hasn't installed the app gives prq no token, so prq can't see any of their PRs.
 - GitHub returns logins in the case people typed them. `github.login()` lowercases them, so compare logins in lowercase.
 - The app only reads. prq never writes to GitHub, so any write in a real run is one the human made or approved.
