@@ -20,13 +20,13 @@ Personal and team inboxes, teams, categories, priorities, and moving a personal 
 ## 3. The web UI and the event stream
 
 - The append-only events table and the SSE stream.
-- The web UI, in T3 Code's design, served by the server: the inboxes, deposits, teams, and their settings.
+- The web UI, in T3 Code's design and on its stack, served by the server: the inboxes, deposits, teams, and their settings.
 
 ## 4. Notifications and plugins
 
 - Team settings for the reviewers of each category, the time zone, the quiet hours, which priorities notify, and which of those skip quiet hours.
 - The scheduler, and who gets notified and when, for the desktop app to show in milestone 5.
-- The plugin loader: plugin settings and their operations, each plugin's tab in the web UI, plugin tables, and the event feed.
+- The plugin loader: team and personal plugin settings and their operations, each plugin's tab in the web UI, plugin tables, and the event feed.
 - The Slack plugin: its settings, posts, thread mentions, reactions, and the summary.
 
 ## 5. The desktop app
