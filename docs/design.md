@@ -9,6 +9,7 @@ prq is a PR inbox. Instead of a rule such as "a PR is ready when it's no longer 
 - A deposit into a personal inbox can name the team it's headed for with `--for`, along with that team's category and a priority. Moving it on then takes one action.
 - Agents act as their human, with the same sign-in. By convention, an agent deposits into its human's personal inbox, and the human moves each PR on. A triage agent can deposit straight into a team inbox when its human tells it to.
 - A deposit carries the PR's link, a note, a priority, and a category.
+- prq checks each deposit on GitHub first. It refuses a PR it can't see, and one that's already merged or closed.
 - A PR can sit in several teams' inboxes, and each inbox treats it separately.
 - A PR leaves a team inbox when it merges or closes. It also leaves when a member of that team approves it, comments in a review, or requests changes.
 - A PR that leaves on a review goes back to its author's personal inbox if the author uses prq, or else to the depositor's. It keeps its priority and category. GitHub already tells the author about the review, so the return notifies no one.
@@ -84,7 +85,8 @@ One fixed scale covers every PR. The level says how soon the team reviews it, wh
 - The web UI and the desktop window use GitHub's web flow and get a prq session cookie. The CLI uses GitHub's device flow and gets a prq token.
 - prq drops the GitHub user token after it reads the identity, and stores its own tokens only as hashes.
 - The CLI keeps its token in a file only the user can read, with a `PRQ_TOKEN` override.
-- `prq setup github` creates the GitHub App through GitHub's manifest flow.
+- `prq setup github` creates the GitHub App through GitHub's manifest flow. A manifest can't turn on the device flow, so the command asks you to turn it on in the app's settings.
+- A private GitHub App installs only on the account that owns it. To install the app on an organization you don't own, create it with `--public`.
 
 ## Desktop app
 
