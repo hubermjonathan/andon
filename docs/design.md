@@ -40,29 +40,31 @@ One fixed scale covers every PR. The level says how soon the team reviews it, wh
 
 ## Notifications
 
-- A deposit into your personal inbox notifies you.
+- A deposit into your personal inbox notifies you, on desktop only. Plugins don't post it.
 - Each team picks which priorities notify, and which of those skip quiet hours. A new team notifies on P0, P1, and P2, and only P0 skips quiet hours.
 - A team deposit at one of those priorities notifies the category's reviewers on desktop. The depositor and the author are left out.
 - A priority that skips quiet hours notifies right away, at any hour. The others wait until quiet hours end.
+- When a member raises a team deposit to a priority that notifies, prq notifies as if the PR had just landed at that priority.
 - Plugins notify through their own channels, under their own settings.
 
 ## Plugins
 
 - A plugin is a package that the server loads at startup. The server's configuration lists the plugins to load, and the core code never names one.
 - A plugin reads the same events as the event stream, from a position it saves, so it picks up where it stopped after a restart.
-- A plugin declares its team settings as a Zod schema. The server stores each team's settings for each plugin, and any member can change them, like every other team setting.
-- Two generic operations read and change a team's plugin settings, so the CLI, MCP, and the web UI reach every plugin's settings. The web UI shows a tab for each plugin.
+- A plugin declares its settings as Zod schemas: one for each team, and one for each person. Any member can change a team's settings, like every other team setting. Each person sets their own, once for all their teams.
+- Generic operations read and change a team's plugin settings and your own, so the CLI, MCP, and the web UI reach every plugin's settings. The web UI shows a tab for each plugin.
 - A setting that a plugin marks secret, such as a bot token, can be set but never read back.
 - A plugin keeps its own tables through its own migrations, and runs timed work on the server's scheduler.
 
 ### Slack
 
 - `packages/slack` is the first plugin. Each team brings its own Slack bot.
-- Its settings: the bot token, the channel, each member's Slack member ID, which priorities post, the mention hours, and the summary hours. It posts P0, P1, and P2 until a member changes that.
+- Its team settings: the bot token, the channel, which priorities post, the mention hours, the summary hours, and which priorities the summary lists. It posts and lists P0, P1, and P2 until a member changes that.
+- Its personal setting is your Slack member ID, so it can mention you.
 - It posts each team deposit at a priority it posts to the team's channel, and mentions the category's reviewers. The depositor and the author are left out.
 - A post at a priority that skips the team's quiet hours goes out right away, with its mentions. Every other post waits until quiet hours end. If it then goes out outside mention hours, its mentions come later, in a thread reply when mention hours start, if the PR still waits.
 - The reactions on each post follow the PR's reviews, merge, and close.
-- The summary goes out at the summary hours. It lists the waiting PRs at the priorities it posts, by category, and counts the rest.
+- The summary goes out at the summary hours. It lists the waiting PRs at its priorities, by category, and counts the rest.
 
 ## Entry points
 
@@ -74,6 +76,7 @@ One fixed scale covers every PR. The level says how soon the team reviews it, wh
 
 - One server. The web UI, the desktop app, and the CLI are its clients.
 - The server is Hono on Node. It serves the API under `/api`, the web UI at `/`, an event stream over SSE, and the desktop app's download and updates.
+- The web UI is React and Tailwind, built with Vite, like T3 Code.
 - Raw SQL runs on both Postgres and PGlite. Migrations run forward only, at startup.
 - An append-only events table feeds the SSE stream, desktop notifications, and plugins. The stream resumes from `Last-Event-ID` and sends a heartbeat every 30 seconds.
 - An in-process scheduler runs timed work for the core and for plugins, such as the end of quiet hours, with idempotent keys in the database.
@@ -91,7 +94,7 @@ One fixed scale covers every PR. The level says how soon the team reviews it, wh
 ## Desktop app
 
 - One Electron app. Its configuration sets the mode: with a server URL it's a client of that server, and without one it's in personal mode.
-- It's a thin shell that loads the UI from its server. It adds native notifications, a dock badge, a tray icon, and updates. A hidden window stays alive for the event stream.
+- It's a thin shell that loads the UI from its server. It adds native notifications, a dock badge, a tray icon, and updates. The badge counts the PRs waiting on you: those in your personal inbox, and those in your teams' inboxes whose reviewers include you. A hidden window stays alive for the event stream.
 - Personal mode starts the same server as a child process on the app's own Node runtime, with PGlite, through your own GitHub App. Only you use it. It writes a daily dump of the database and keeps the last 7.
 - The `prq` CLI ships inside the app, on the same runtime, and the app offers to put it on your PATH.
 - The app keeps no secrets in the keychain, because an ad-hoc signature changes with every build and the keychain would prompt after each update.
