@@ -20,10 +20,15 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
 
 const fake = await fakeGitHub();
 const pulls = "https://github.com/acme/app/pull";
-fake.open(`${pulls}/1`, "ana");
-fake.open(`${pulls}/2`, "bo");
-fake.open(`${pulls}/3`, "cy");
-fake.pulls.set(`${pulls}/4`, { state: "MERGED", author: { login: "bo" }, reviews: { nodes: [] } });
+fake.open(`${pulls}/1`, "ana", [], "Fix the crash when the cart is empty");
+fake.open(`${pulls}/2`, "bo", [], "Add retries to the payments webhook");
+fake.open(`${pulls}/3`, "cy", [], "Cache the home feed for 30 seconds");
+fake.pulls.set(`${pulls}/4`, {
+  state: "MERGED",
+  title: "Cut the release branch",
+  author: { login: "bo" },
+  reviews: { nodes: [] },
+});
 
 const { url } = await serve({
   port: Number(values.port),

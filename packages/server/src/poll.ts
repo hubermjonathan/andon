@@ -16,7 +16,10 @@ export async function poll(db: Db, github: GitHub) {
       continue;
     }
     const author = pull.author?.login.toLowerCase() ?? null;
-    await db.query("update deposits set author = $2 where url = $1 and author is distinct from $2", [url, author]);
+    await db.query(
+      "update deposits set author = $2, title = $3 where url = $1 and (author, title) is distinct from ($2, $3)",
+      [url, author, pull.title],
+    );
     const reviews = pull.reviews.nodes.flatMap((review) => {
       const login = review.author?.login.toLowerCase();
       return login && login !== author ? [{ login, at: Date.parse(review.submittedAt) }] : [];

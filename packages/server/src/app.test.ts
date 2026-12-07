@@ -161,17 +161,25 @@ describe("GitHub", () => {
   });
 
   const merged = (url: string) =>
-    fake.pulls.set(url, { state: "MERGED", author: { login: "cy" }, reviews: { nodes: [] } });
+    fake.pulls.set(url, { state: "MERGED", title: "Merged", author: { login: "cy" }, reviews: { nodes: [] } });
   const wait = () => new Promise((resolve) => setTimeout(resolve, 5));
 
   test("a deposit records the PR's author, and whether they're on the team", async () => {
     const fromBo = await as("ana")("deposit", { url: pr(1, "Bo"), team: "web" });
-    expect(fromBo.body).toMatchObject({ author: "bo", fromTeam: true });
+    expect(fromBo.body).toMatchObject({ title: "Change 1", author: "bo", fromTeam: true });
     expect((await as("ana")("deposit", { url: pr(2), team: "web" })).body).toMatchObject({
       author: "cy",
       fromTeam: false,
     });
     expect((await as("ana")("deposit", { url: pr(3) })).body).toMatchObject({ author: "cy", fromTeam: null });
+  });
+
+  test("the poll keeps each PR's title up to date", async () => {
+    const url = pr(1);
+    await as("ana")("deposit", { url, team: "web" });
+    fake.open(url, "cy", [], "A better title");
+    await poll(db, fake.github);
+    expect((await as("ana")("inbox", { team: "web" })).body).toMatchObject([{ title: "A better title" }]);
   });
 
   test("refuses a PR prq can't see, and one that's already merged", async () => {
@@ -289,7 +297,12 @@ describe("event stream", () => {
     const reviewing = pr(2, "bo");
     await as("ana")("deposit", { url: reviewing, team: "web" });
     const ana = await listen("ana");
-    fake.pulls.set(merging.body.url, { state: "MERGED", author: { login: "cy" }, reviews: { nodes: [] } });
+    fake.pulls.set(merging.body.url, {
+      state: "MERGED",
+      title: "Merged",
+      author: { login: "cy" },
+      reviews: { nodes: [] },
+    });
     fake.open(reviewing, "bo", [{ author: { login: "ana" }, state: "APPROVED", submittedAt: later(1) }]);
     await poll(db, fake.github);
     expect(await ana.next()).toMatchObject({ kind: "left", reason: "merged", team: "web", deposit: { number: 1 } });

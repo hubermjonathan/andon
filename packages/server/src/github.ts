@@ -8,6 +8,7 @@ export type GitHubApp = z.infer<typeof GitHubApp>;
 
 export type Pull = {
   state: "OPEN" | "CLOSED" | "MERGED";
+  title: string;
   author: { login: string } | null;
   reviews: { nodes: { author: { login: string } | null; state: string; submittedAt: string }[] };
 };
@@ -26,7 +27,7 @@ export async function loadApp(file: string) {
 export const github = { api: "https://api.github.com", web: "https://github.com" };
 
 const fields =
-  "state author { login } reviews(last: 100, states: [APPROVED, CHANGES_REQUESTED, COMMENTED]) { nodes { author { login } state submittedAt } }";
+  "state title author { login } reviews(last: 100, states: [APPROVED, CHANGES_REQUESTED, COMMENTED]) { nodes { author { login } state submittedAt } }";
 
 export function connect(app: GitHubApp, hosts = github) {
   const tokens = new Map<string, { token: string; expires: number }>();

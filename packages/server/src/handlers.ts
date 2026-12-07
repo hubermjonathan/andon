@@ -12,6 +12,7 @@ export type Row = {
   person: string | null;
   team: string | null;
   depositor: string;
+  title: string | null;
   author: string | null;
   from_team: boolean | null;
   note: string | null;
@@ -28,6 +29,7 @@ export const deposit = (row: Row): Output<"deposit"> => ({
   person: row.person,
   team: row.team,
   depositor: row.depositor,
+  title: row.title,
   author: row.author,
   fromTeam: row.from_team,
   note: row.note,
@@ -147,8 +149,8 @@ export function handlers(db: Db, github: GitHub): Handlers {
       if (pull.state !== "OPEN") throw new Failure(400, `That PR is already ${pull.state.toLowerCase()}`);
       try {
         const row = await db.query<{ id: string }>(
-          `insert into deposits (url, repo, number, person, team, depositor, author, note, priority, category)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
+          `insert into deposits (url, repo, number, person, team, depositor, title, author, note, priority, category)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id`,
           [
             input.url,
             repo,
@@ -156,6 +158,7 @@ export function handlers(db: Db, github: GitHub): Handlers {
             input.team ? null : caller,
             target,
             caller,
+            pull.title,
             pull.author?.login.toLowerCase() ?? null,
             input.note ?? null,
             input.priority ?? null,
