@@ -5,7 +5,9 @@ import { eventStream, type Input, type Name, type Output, operations, request, t
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { createApp, createSession } from "./app.ts";
 import { type Db, openDb } from "./db.ts";
+import { visible } from "./events.ts";
 import { fakeGitHub } from "./fake-github.ts";
+import { notifications, quietUntil } from "./notify.ts";
 import { poll } from "./poll.ts";
 
 let fake: Awaited<ReturnType<typeof fakeGitHub>>;
@@ -399,5 +401,111 @@ describe("event stream", () => {
     expect(await ana.next()).toMatchObject({ kind: "left", reason: "merged", team: "web", deposit: { number: 1 } });
     expect(await ana.next()).toMatchObject({ kind: "returned", team: "web", person: "bo", deposit: { number: 2 } });
     await ana.close();
+  });
+});
+
+describe("notifications", () => {
+  const at = (time: string, day = "2026-12-08") => new Date(`${day}T${time}:00Z`);
+  const morning = at("08:00", "2026-12-09");
+  const notified = async () =>
+    (
+      await db.query<{ person: string; data: { deposit: { number: number }; reason: string } }>(
+        "select person, data from events where kind = 'notify'",
+      )
+    ).rows
+      .map((row) => `${row.person} #${row.data.deposit.number} ${row.data.reason}`)
+      .sort();
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+  beforeEach(async () => {
+    await as("ana")("createTeam", { name: "web" });
+    for (const login of ["bo", "cy", "dee"]) await as("ana")("addMember", { team: "web", login });
+  });
+
+  test("a deposit at a priority that notifies tells its reviewers, but not its depositor or author", async () => {
+    await as("ana")("deposit", { url: pr(1, "cy"), team: "web", priority: 1 });
+    await as("ana")("deposit", { url: pr(2, "cy"), team: "web", priority: 3 });
+    await as("ana")("deposit", { url: pr(3, "cy"), team: "web" });
+    await notifications(db, at("12:00"));
+    expect(await notified()).toEqual(["bo #1 landed", "dee #1 landed"]);
+    const stream = await visible(db, "bo", 0, Number.MAX_SAFE_INTEGER);
+    expect(stream.filter((event) => event.kind === "notify")).toMatchObject([{ person: "bo", team: null }]);
+  });
+
+  test("raising a PR to a priority that notifies tells its reviewers, but not who raised it", async () => {
+    const made = await as("ana")("deposit", { url: pr(1, "cy"), team: "web", priority: 3 });
+    await as("bo")("update", { id: made.body.id, priority: 2 });
+    await notifications(db, at("12:00"));
+    await as("bo")("update", { id: made.body.id, priority: 2, note: "still P2" });
+    await notifications(db, at("12:01"));
+    expect(await notified()).toEqual(["dee #1 raised"]);
+  });
+
+  test("a category's reviewers come first, then the team's default reviewers", async () => {
+    await as("ana")("addCategory", { team: "web", name: "be" });
+    await as("ana")("addCategory", { team: "web", name: "fe" });
+    await as("ana")("updateCategory", { team: "web", category: "be", reviewers: ["bo"] });
+    await as("ana")("updateTeam", { team: "web", reviewers: ["ana", "dee"] });
+    await as("ana")("deposit", { url: pr(1, "cy"), team: "web", priority: 1, category: "be" });
+    await as("ana")("deposit", { url: pr(2, "cy"), team: "web", priority: 1, category: "fe" });
+    await as("bo")("deposit", { url: pr(3, "cy"), team: "web", priority: 1 });
+    await notifications(db, at("12:00"));
+    expect(await notified()).toEqual(["ana #3 landed", "bo #1 landed", "dee #2 landed", "dee #3 landed"]);
+  });
+
+  test("quiet hours hold a notification until they end, unless its priority skips them", async () => {
+    await as("ana")("deposit", { url: pr(1, "cy"), team: "web", priority: 1 });
+    await as("ana")("deposit", { url: pr(2, "cy"), team: "web", priority: 0 });
+    await notifications(db, at("20:00"));
+    expect(await notified()).toEqual(["bo #2 landed", "dee #2 landed"]);
+    await notifications(db, at("07:59", "2026-12-09"));
+    expect(await notified()).toHaveLength(2);
+    await notifications(db, morning);
+    expect(await notified()).toEqual(["bo #1 landed", "bo #2 landed", "dee #1 landed", "dee #2 landed"]);
+  });
+
+  test("a held notification drops when its PR leaves, or falls to a priority that doesn't notify", async () => {
+    const lowered = await as("ana")("deposit", { url: pr(1, "cy"), team: "web", priority: 2 });
+    const merging = pr(2, "cy");
+    await as("ana")("deposit", { url: merging, team: "web", priority: 2 });
+    await notifications(db, at("20:00"));
+    await as("ana")("update", { id: lowered.body.id, priority: 3 });
+    fake.pulls.set(merging, { state: "MERGED", title: "Merged", author: { login: "cy" }, reviews: { nodes: [] } });
+    await poll(db, fake.github);
+    await notifications(db, morning);
+    expect(await notified()).toEqual([]);
+  });
+
+  test("raising a held PR to a priority that skips quiet hours notifies once, right away", async () => {
+    const made = await as("ana")("deposit", { url: pr(1, "cy"), team: "web", priority: 2 });
+    await notifications(db, at("20:00"));
+    await as("bo")("update", { id: made.body.id, priority: 0 });
+    await notifications(db, at("20:05"));
+    expect(await notified()).toEqual(["dee #1 raised"]);
+    await notifications(db, morning);
+    expect(await notified()).toEqual(["dee #1 raised"]);
+  });
+
+  test("a review that sends a PR back notifies its author at any hour, and your own deposit doesn't", async () => {
+    await as("bo")("deposit", { url: pr(5, "bo") });
+    const url = pr(1, "bo");
+    await as("ana")("deposit", { url, team: "web" });
+    await wait();
+    fake.open(url, "bo", [{ author: { login: "ana" }, state: "APPROVED", submittedAt: new Date().toISOString() }]);
+    await poll(db, fake.github);
+    await notifications(db, at("23:00"));
+    expect(await notified()).toEqual(["bo #1 returned"]);
+  });
+
+  test("quiet hours end on time across midnight and a daylight saving change", () => {
+    const team = { timeZone: "America/Los_Angeles", quietStart: "19:00", quietEnd: "08:00" };
+    const until = (zone: typeof team, iso: string) => quietUntil(zone, new Date(iso))?.toISOString() ?? null;
+    expect(until(team, "2026-12-08T20:00:00Z")).toBeNull();
+    expect(until(team, "2026-12-09T05:30:00Z")).toBe("2026-12-09T16:00:00.000Z");
+    expect(until(team, "2026-11-01T06:00:00Z")).toBe("2026-11-01T16:00:00.000Z");
+    expect(until({ ...team, quietStart: "12:00", quietEnd: "13:00" }, "2026-12-08T20:30:00Z")).toBe(
+      "2026-12-08T21:00:00.000Z",
+    );
+    expect(until({ ...team, quietStart: "08:00", quietEnd: "08:00" }, "2026-12-08T20:00:00Z")).toBeNull();
   });
 });

@@ -40,12 +40,14 @@ One fixed scale covers every PR. The level says how soon the team reviews it, wh
 
 ## Notifications
 
-- A deposit into your personal inbox notifies you, on desktop only. Plugins don't post it.
+- A PR that lands in your personal inbox notifies you, on desktop only, unless you put it there yourself, so a review that sends your PR back notifies you. It comes right away, at any hour. Plugins don't post it.
 - Each team picks which priorities notify, and which of those skip quiet hours. A new team notifies on P0, P1, and P2, and only P0 skips quiet hours.
 - A new team's quiet hours are 7 PM to 8 AM, in the time zone of the browser that created it, or UTC from the CLI and MCP. Quiet hours that start and end at the same time mean none.
-- A team deposit at one of those priorities notifies the category's reviewers on desktop. The depositor and the author are left out.
+- A team deposit at one of those priorities notifies the category's reviewers on desktop. The depositor, the author, and whoever moved it into the inbox are left out.
 - A priority that skips quiet hours notifies right away, at any hour. The others wait until quiet hours end.
-- When a member raises a team deposit to a priority that notifies, prq notifies as if the PR had just landed at that priority.
+- When a member raises a team deposit to a priority that notifies, prq notifies as if the PR had just landed at that priority. The member who raised it is left out, and a notification still waiting for them for that PR drops.
+- A notification that waits for quiet hours to end drops if the PR leaves the inbox, or falls to a priority that doesn't notify, before then.
+- Each notification is an event on its person's event stream, which no one else sees.
 - Plugins notify through their own channels, under their own settings.
 
 ## Plugins

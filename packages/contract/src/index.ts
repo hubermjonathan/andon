@@ -78,14 +78,15 @@ const Team = z.strictObject({
 
 const Me = z.strictObject({ login: z.string(), teams: z.array(z.string()) });
 
-export const eventKinds = ["deposited", "updated", "moved", "returned", "left", "team"] as const;
+export const eventKinds = ["deposited", "updated", "moved", "returned", "left", "team", "notify"] as const;
 
 const DepositEvent = z.strictObject({
   id: z.number().int(),
   at: z.string(),
-  kind: z.enum(eventKinds).exclude(["team"]),
+  kind: z.enum(eventKinds).exclude(["team", "notify"]),
   team: z.string().nullable().describe("The team inbox it changed"),
   person: z.string().nullable().describe("The personal inbox it changed"),
+  by: z.string().nullable().describe("Who made the change, or null when prq made it"),
   deposit: Deposit,
   before: Deposit.optional().describe("For updated, the deposit before the change"),
   reason: z.enum(["merged", "closed", "reviewed"]).optional().describe("For left, why the PR left the inbox"),
@@ -100,7 +101,19 @@ const TeamEvent = z.strictObject({
   info: Team,
 });
 
-export const StreamEvent = z.union([DepositEvent, TeamEvent]);
+const NotifyEvent = z.strictObject({
+  id: z.number().int(),
+  at: z.string(),
+  kind: z.literal("notify"),
+  team: z.null(),
+  person: z.string().describe("Who to notify"),
+  deposit: Deposit,
+  reason: z
+    .enum(["landed", "raised", "returned"])
+    .describe("It landed in the inbox, a member raised its priority, or a review sent it back"),
+});
+
+export const StreamEvent = z.union([DepositEvent, TeamEvent, NotifyEvent]);
 export type StreamEvent = z.infer<typeof StreamEvent>;
 export const eventStream = "/api/events";
 
