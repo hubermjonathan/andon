@@ -53,6 +53,30 @@ const Team = z.strictObject({
 
 const Me = z.strictObject({ login: z.string(), teams: z.array(z.string()) });
 
+const DepositEvent = z.strictObject({
+  id: z.number().int(),
+  at: z.string(),
+  kind: z.enum(["deposited", "updated", "moved", "returned", "left"]),
+  team: z.string().nullable().describe("The team inbox it changed"),
+  person: z.string().nullable().describe("The personal inbox it changed"),
+  deposit: Deposit,
+  before: Deposit.optional().describe("For updated, the deposit before the change"),
+  reason: z.enum(["merged", "closed", "reviewed"]).optional().describe("For left, why the PR left the inbox"),
+});
+
+const TeamEvent = z.strictObject({
+  id: z.number().int(),
+  at: z.string(),
+  kind: z.literal("team"),
+  team: z.string(),
+  person: z.null(),
+  info: Team,
+});
+
+export const StreamEvent = z.union([DepositEvent, TeamEvent]);
+export type StreamEvent = z.infer<typeof StreamEvent>;
+export const eventStream = "/api/events";
+
 export const ApiError = z.strictObject({ error: z.string() });
 
 type Method = "GET" | "POST" | "PATCH";

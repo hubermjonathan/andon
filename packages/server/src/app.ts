@@ -1,9 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
-import { type Name, type Operation, type Output, operations, type Parsed } from "@prq/contract";
+import { eventStream, type Name, type Operation, type Output, operations, type Parsed } from "@prq/contract";
 import { type Context, Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
+import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type { Db } from "./db.ts";
+import { latest, visible, waker } from "./events.ts";
 import type { GitHub } from "./github.ts";
 import { handlers } from "./handlers.ts";
 
@@ -85,6 +87,31 @@ export function createApp(db: Db, github: GitHub) {
     if (!rows[0]) return c.json({ error: "Sign in first" }, 401);
     c.set("caller", rows[0].login);
     await next();
+  });
+  app.get(eventStream, async (c) => {
+    const caller = c.get("caller");
+    const resume = c.req.header("last-event-id") ?? "";
+    let last = /^\d+$/.test(resume) ? Number(resume) : await latest(db);
+    return streamSSE(c, async (stream) => {
+      let sending = Promise.resolve();
+      const send = () => {
+        sending = sending
+          .then(async () => {
+            const upTo = await latest(db);
+            for (const event of await visible(db, caller, last, upTo)) {
+              await stream.writeSSE({ id: String(event.id), event: event.kind, data: JSON.stringify(event) });
+            }
+            last = upTo;
+          })
+          .catch((error: unknown) => console.error("prq: sending events failed:", error));
+      };
+      const heartbeat = setInterval(() => void stream.write(": heartbeat\n\n"), 30_000);
+      waker(db).addEventListener("recorded", send);
+      send();
+      await new Promise<void>((resolve) => stream.onAbort(resolve));
+      clearInterval(heartbeat);
+      waker(db).removeEventListener("recorded", send);
+    });
   });
   const handle = handlers(db, github) as Record<string, (input: unknown, caller: string) => Promise<unknown>>;
   for (const [name, operation] of Object.entries(operations) as [Name, Operation][]) {
