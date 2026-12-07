@@ -24,7 +24,7 @@ Personal and team inboxes, teams, categories, priorities, and moving a personal 
 
 ## 4. Notifications and plugins
 
-- Team settings for the reviewers of each category, the time zone, the quiet hours, and which priorities notify.
+- Team settings for the reviewers of each category, the time zone, the quiet hours, which priorities notify, and which of those skip quiet hours.
 - The scheduler, and who gets notified and when, for the desktop app to show in milestone 5.
 - The plugin loader: plugin settings and their operations, each plugin's tab in the web UI, plugin tables, and the event feed.
 - The Slack plugin: its settings, posts, thread mentions, reactions, and the summary.

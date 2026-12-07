@@ -35,14 +35,14 @@ One fixed scale covers every PR. The level says how soon the team reviews it, wh
 
 - Anyone signed in can create a team, and becomes its first member.
 - Every member can change every setting. There are no roles.
-- A team's settings: its members, its categories and their reviewers, the default reviewers, its time zone, its quiet hours, and which priorities notify. Each plugin adds its own settings to every team.
+- A team's settings: its members, its categories and their reviewers, the default reviewers, its time zone, its quiet hours, which priorities notify, and which of those skip quiet hours. Each plugin adds its own settings to every team.
 
 ## Notifications
 
 - A deposit into your personal inbox notifies you.
-- Each team picks which priorities notify. A new team picks P0, P1, and P2.
+- Each team picks which priorities notify, and which of those skip quiet hours. A new team notifies on P0, P1, and P2, and only P0 skips quiet hours.
 - A team deposit at one of those priorities notifies the category's reviewers on desktop. The depositor and the author are left out.
-- A P0 notifies right away, at any hour. Every other priority waits out the team's quiet hours.
+- A priority that skips quiet hours notifies right away, at any hour. The others wait until quiet hours end.
 - Plugins notify through their own channels, under their own settings.
 
 ## Plugins
@@ -59,7 +59,7 @@ One fixed scale covers every PR. The level says how soon the team reviews it, wh
 - `packages/slack` is the first plugin. Each team brings its own Slack bot.
 - Its settings: the bot token, the channel, each member's Slack member ID, which priorities post, the mention hours, and the summary hours. It posts P0, P1, and P2 until a member changes that.
 - It posts each team deposit at a priority it posts to the team's channel, and mentions the category's reviewers. The depositor and the author are left out.
-- A P0 posts right away, at any hour. Every other priority waits out the team's quiet hours. A post that goes out outside mention hours gets its mentions later, in a thread reply when mention hours start, if the PR still waits.
+- A post at a priority that skips the team's quiet hours goes out right away, with its mentions. Every other post waits until quiet hours end. If it then goes out outside mention hours, its mentions come later, in a thread reply when mention hours start, if the PR still waits.
 - The reactions on each post follow the PR's reviews, merge, and close.
 - The summary goes out at the summary hours. It lists the waiting PRs at the priorities it posts, by category, and counts the rest.
 
