@@ -7,8 +7,10 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "check": "biome check . && tsc -p . && vitest run",
-    "fmt": "biome check --write ."
+    "check": "biome check . && tsc -p . && node scripts/skills.ts --check && vitest run --dir packages",
+    "dev": "node packages/server/src/dev.ts",
+    "fmt": "biome check --write .",
+    "skills": "node scripts/skills.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

@@ -12,8 +12,16 @@ prq is a PR inbox. People and their agents deposit pull requests when they judge
 ## Work here
 
 - Node 22.18 or later runs the TypeScript directly. Use only syntax that type stripping erases, so no enums, namespaces, or constructor parameter properties, and import local files with their `.ts` extension.
-- `pnpm check` runs Biome, the type check, and the tests. Run it before every commit.
+- `pnpm check` runs Biome, the type check, the verify skills' coverage check, and the tests. Run it before every commit.
 - The tests run on an in-memory PGlite, against the fake GitHub in `packages/server/src/fake-github.ts`. It answers with the shapes the real API returns, so check a new GitHub call against the real API before you fake it.
-- A local server needs a GitHub App. `bin/prq setup github` creates one and saves its keys in `~/.config/prq/github-app.json`.
+- `pnpm dev` runs a local server against the fake GitHub, with three users signed in. A server on real GitHub needs a GitHub App: `bin/prq setup github` creates one and saves its keys in `~/.config/prq/github-app.json`.
 - Keep this repo free of any one company's names, hosts, and config. A company's deployment lives in that company's own repo, on top of the published package.
 - Commit subjects are `<scope>: <description>`, 50 characters at most. Changes land through PRs, squash-merged.
+
+## Verify your work
+
+Each domain has a verify skill beside its code, at `packages/<package>/.agents/skills/verify-<domain>/SKILL.md`, and each skill lists the files it covers. `packages/<package>/.claude/skills` links to the same folder, for Claude Code.
+
+- Before you call a change done, run `pnpm skills`. It lists the verify skills that cover the files you changed. Follow each one.
+- In the same change, update each of those skills wherever your change makes it wrong or incomplete. When your change starts a new domain, such as a new package, write its verify skill.
+- `pnpm check` fails when a file under `packages/` or `bin/` has no verify skill, or when a skill lists a file that's gone.
