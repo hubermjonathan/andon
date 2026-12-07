@@ -35,18 +35,33 @@ One fixed scale covers every PR. The level says how soon the team reviews it, wh
 
 - Anyone signed in can create a team, and becomes its first member.
 - Every member can change every setting. There are no roles.
-- A team's settings: its members and their Slack member IDs, its categories and their reviewers, the default reviewers, its time zone, its quiet hours, mention hours, and summary hours, and its Slack channel and bot token.
+- A team's settings: its members, its categories and their reviewers, the default reviewers, its time zone, its quiet hours, and which priorities notify. Each plugin adds its own settings to every team.
 
 ## Notifications
 
 - A deposit into your personal inbox notifies you.
-- A P0, P1, or P2 team deposit notifies the category's reviewers, on desktop and in Slack. The depositor and the author are left out.
-- A P0 goes out right away at any hour, with mentions.
-- A P1 or P2 waits out the team's quiet hours. When a post goes out outside mention hours, prq replies in its thread with the mentions once mention hours start, if the PR still waits.
-- Desktop notifications follow the same timing as Slack posts.
-- The summary goes out at the team's summary hours. It lists P0 to P2 by category, with counts of P3 and unset.
-- Slack reactions follow each posted PR's reviews, merge, and close.
-- Slack is an add-on that reads prq's event stream. Each team brings its own Slack bot.
+- Each team picks which priorities notify. A new team picks P0, P1, and P2.
+- A team deposit at one of those priorities notifies the category's reviewers on desktop. The depositor and the author are left out.
+- A P0 notifies right away, at any hour. Every other priority waits out the team's quiet hours.
+- Plugins notify through their own channels, under their own settings.
+
+## Plugins
+
+- A plugin is a package that the server loads at startup. The server's configuration lists the plugins to load, and the core code never names one.
+- A plugin reads the same events as the event stream, from a position it saves, so it picks up where it stopped after a restart.
+- A plugin declares its team settings as a Zod schema. The server stores each team's settings for each plugin, and any member can change them, like every other team setting.
+- Two generic operations read and change a team's plugin settings, so the CLI, MCP, and the web UI reach every plugin's settings. The web UI shows a tab for each plugin.
+- A setting that a plugin marks secret, such as a bot token, can be set but never read back.
+- A plugin keeps its own tables through its own migrations, and runs timed work on the server's scheduler.
+
+### Slack
+
+- `packages/slack` is the first plugin. Each team brings its own Slack bot.
+- Its settings: the bot token, the channel, each member's Slack member ID, which priorities post, the mention hours, and the summary hours. It posts P0, P1, and P2 until a member changes that.
+- It posts each team deposit at a priority it posts to the team's channel, and mentions the category's reviewers. The depositor and the author are left out.
+- A P0 posts right away, at any hour. Every other priority waits out the team's quiet hours. A post that goes out outside mention hours gets its mentions later, in a thread reply when mention hours start, if the PR still waits.
+- The reactions on each post follow the PR's reviews, merge, and close.
+- The summary goes out at the summary hours. It lists the waiting PRs at the priorities it posts, by category, and counts the rest.
 
 ## Entry points
 
@@ -59,9 +74,9 @@ One fixed scale covers every PR. The level says how soon the team reviews it, wh
 - One server. The web UI, the desktop app, and the CLI are its clients.
 - The server is Hono on Node. It serves the API under `/api`, the web UI at `/`, an event stream over SSE, and the desktop app's download and updates.
 - Raw SQL runs on both Postgres and PGlite. Migrations run forward only, at startup.
-- An append-only events table feeds the SSE stream, the notifications, and the Slack add-on. The stream resumes from `Last-Event-ID` and sends a heartbeat every 30 seconds.
-- An in-process scheduler handles the quiet, mention, and summary hours, with idempotent keys in the database.
-- One server process runs at a time, so polling and the event stream need no cross-process coordination.
+- An append-only events table feeds the SSE stream, desktop notifications, and plugins. The stream resumes from `Last-Event-ID` and sends a heartbeat every 30 seconds.
+- An in-process scheduler runs timed work for the core and for plugins, such as the end of quiet hours, with idempotent keys in the database.
+- One server process runs at a time, so polling, the event stream, and plugins need no cross-process coordination.
 
 ## Sign-in
 
