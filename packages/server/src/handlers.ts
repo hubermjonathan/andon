@@ -1,9 +1,10 @@
 import type { Output } from "@prq/contract";
 import { Failure, type Handlers } from "./app.ts";
 import type { Db } from "./db.ts";
+import { record } from "./events.ts";
 import type { GitHub } from "./github.ts";
 
-type Row = {
+export type Row = {
   id: string;
   url: string;
   repo: string;
@@ -19,7 +20,7 @@ type Row = {
   deposited_at: Date;
 };
 
-const deposit = (row: Row): Output<"deposit"> => ({
+export const deposit = (row: Row): Output<"deposit"> => ({
   id: Number(row.id),
   url: row.url,
   repo: row.repo,
@@ -35,11 +36,14 @@ const deposit = (row: Row): Output<"deposit"> => ({
   depositedAt: row.deposited_at.toISOString(),
 });
 
-const select = `select d.*, case when d.team is null then null else exists (
+export const select = `select d.*, case when d.team is null then null else exists (
   select 1 from memberships m where m.team = d.team and m.login = d.author) end as from_team from deposits d`;
 const order = "order by priority asc nulls last, deposited_at asc, id asc";
 
 const duplicate = (error: unknown) => (error as { code?: string }).code === "23505";
+
+export const inboxOf = (row: { person: string | null; team: string | null }) =>
+  row.person === null ? { team: row.team, person: null } : { team: null, person: row.person };
 
 export function handlers(db: Db, github: GitHub): Handlers {
   async function read(id: number | string) {
@@ -56,6 +60,12 @@ export function handlers(db: Db, github: GitHub): Handlers {
       name,
     ]);
     return { name, members: members.rows.map((r) => r.login), categories: categories.rows.map((r) => r.name) };
+  }
+
+  async function changed(name: string) {
+    const info = await team(name);
+    await record(db, { kind: "team", team: name, person: null, info });
+    return info;
   }
 
   async function member(name: string, caller: string) {
@@ -99,7 +109,7 @@ export function handlers(db: Db, github: GitHub): Handlers {
         if (duplicate(error)) throw new Failure(409, `A team named ${name} already exists`);
         throw error;
       }
-      return team(name);
+      return changed(name);
     },
 
     async team({ team: name }, caller) {
@@ -110,7 +120,7 @@ export function handlers(db: Db, github: GitHub): Handlers {
       await member(name, caller);
       await db.query("insert into users (login) values ($1) on conflict do nothing", [login]);
       await db.query("insert into memberships (team, login) values ($1, $2) on conflict do nothing", [name, login]);
-      return team(name);
+      return changed(name);
     },
 
     async addCategory({ team: name, name: categoryName }, caller) {
@@ -121,7 +131,7 @@ export function handlers(db: Db, github: GitHub): Handlers {
         if (duplicate(error)) throw new Failure(409, `${name} already has a category named ${categoryName}`);
         throw error;
       }
-      return team(name);
+      return changed(name);
     },
 
     async deposit(input, caller) {
@@ -152,7 +162,9 @@ export function handlers(db: Db, github: GitHub): Handlers {
             input.category ?? null,
           ],
         );
-        return read((row.rows[0] as { id: string }).id);
+        const created = await read((row.rows[0] as { id: string }).id);
+        await record(db, { kind: "deposited", ...inboxOf(created), deposit: created });
+        return created;
       } catch (error) {
         if (duplicate(error)) throw new Failure(409, "That PR is already in that inbox");
         throw error;
@@ -177,7 +189,9 @@ export function handlers(db: Db, github: GitHub): Handlers {
          where id = $1`,
         [input.id, input.note ?? null, input.priority ?? null, input.category ?? null],
       );
-      return read(input.id);
+      const updated = await read(input.id);
+      await record(db, { kind: "updated", ...inboxOf(row), deposit: updated, before: deposit(row) });
+      return updated;
     },
 
     async move(input, caller) {
@@ -192,7 +206,9 @@ export function handlers(db: Db, github: GitHub): Handlers {
           input.id,
           target,
         ]);
-        return read(input.id);
+        const moved = await read(input.id);
+        await record(db, { kind: "moved", team: target, person: caller, deposit: moved });
+        return moved;
       } catch (error) {
         if (duplicate(error)) throw new Failure(409, `That PR is already in ${target}'s inbox`);
         throw error;

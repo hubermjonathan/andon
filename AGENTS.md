@@ -5,7 +5,7 @@ prq is a PR inbox. People and their agents deposit pull requests when they judge
 ## Layout
 
 - `packages/contract`: the operation table. Each operation has a name, an HTTP method and path, a Zod input, and a Zod output. The server's routes, the CLI's commands, and the MCP tools all come from it, so add or change an operation here first.
-- `packages/server`: the Hono server, one handler for each operation, which the type check requires, the sign-in routes, and the poller that follows each deposited PR. Only `github.ts` talks to GitHub. The database is PGlite through raw SQL. A migration in `packages/server/migrations/` never changes after it lands.
+- `packages/server`: the Hono server, one handler for each operation, which the type check requires, the sign-in routes, the poller that follows each deposited PR, and the event stream at `/api/events`, which sends each recorded event to the people who can see it. Only `github.ts` talks to GitHub. The database is PGlite through raw SQL. A migration in `packages/server/migrations/` never changes after it lands.
 - `packages/cli`: the `prq` CLI and `prq mcp`. Both call the server over HTTP with the token in `~/.config/prq/token`, or in `PRQ_TOKEN`.
 - `bin/prq`: runs the CLI from a checkout.
 

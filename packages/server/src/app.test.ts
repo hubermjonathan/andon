@@ -1,4 +1,4 @@
-import { type Input, type Name, type Output, operations, request } from "@prq/contract";
+import { eventStream, type Input, type Name, type Output, operations, request, type StreamEvent } from "@prq/contract";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { createApp, createSession } from "./app.ts";
 import { type Db, openDb } from "./db.ts";
@@ -19,12 +19,13 @@ let as: (
   login: "ana" | "bo",
 ) => <N extends Name>(name: N, input: Input<N>) => Promise<{ status: number; body: Output<N> }>;
 let app: ReturnType<typeof createApp>;
+let tokens: Record<"ana" | "bo", string>;
 
 beforeEach(async () => {
   fake.pulls.clear();
   db = await openDb();
   app = createApp(db, fake.github);
-  const tokens = { ana: await createSession(db, "ana"), bo: await createSession(db, "bo") };
+  tokens = { ana: await createSession(db, "ana"), bo: await createSession(db, "bo") };
   as = (login) => async (name, input) => {
     const operation = operations[name];
     const { path, body } = request(operation, input as Record<string, unknown>);
@@ -227,5 +228,72 @@ describe("GitHub", () => {
     fake.open(url, "zed", [{ author: { login: "bo" }, state: "COMMENTED", submittedAt: later(1) }]);
     await poll(db, fake.github);
     expect((await as("ana")("inbox", {})).body).toMatchObject([{ person: "ana", team: "web" }]);
+  });
+});
+
+describe("event stream", () => {
+  const listen = async (login: "ana" | "bo", lastEventId?: number) => {
+    const headers: Record<string, string> = { authorization: `Bearer ${tokens[login]}` };
+    if (lastEventId !== undefined) headers["last-event-id"] = String(lastEventId);
+    const response = await app.request(eventStream, { headers });
+    const reader = (response.body as ReadableStream).pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    const next = async (): Promise<StreamEvent> => {
+      while (!buffer.includes("\n\n")) {
+        const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("no event")), 1000));
+        const { value } = await Promise.race([reader.read(), timeout]);
+        buffer += value ?? "";
+      }
+      const [message = "", ...rest] = buffer.split("\n\n");
+      buffer = rest.join("\n\n");
+      return JSON.parse(message.match(/^data: (.*)$/m)?.[1] ?? "null");
+    };
+    return { status: response.status, next, close: () => reader.cancel() };
+  };
+
+  test("needs a sign-in", async () => {
+    expect((await app.request(eventStream)).status).toBe(401);
+  });
+
+  test("streams each change to the people who can see it", async () => {
+    await as("ana")("createTeam", { name: "web" });
+    const ana = await listen("ana");
+    const bo = await listen("bo");
+    const made = await as("ana")("deposit", { url: pr(1), team: "web" });
+    await as("ana")("deposit", { url: pr(2) });
+    await as("ana")("addMember", { team: "web", login: "bo" });
+    expect(await ana.next()).toMatchObject({ kind: "deposited", team: "web", person: null });
+    expect(await ana.next()).toMatchObject({ kind: "deposited", team: null, person: "ana" });
+    expect(await ana.next()).toMatchObject({ kind: "team", info: { members: ["ana", "bo"] } });
+    expect(await bo.next()).toMatchObject({ kind: "team", team: "web" });
+    await as("ana")("update", { id: made.body.id, priority: 0 });
+    expect(await bo.next()).toMatchObject({ kind: "updated", deposit: { priority: 0 }, before: { priority: null } });
+    await Promise.all([ana.close(), bo.close()]);
+  });
+
+  test("resumes after the Last-Event-ID", async () => {
+    const first = await listen("ana");
+    await as("ana")("deposit", { url: pr(1) });
+    const { id } = await first.next();
+    await first.close();
+    await as("ana")("deposit", { url: pr(2) });
+    const again = await listen("ana", id);
+    expect(await again.next()).toMatchObject({ kind: "deposited", deposit: { number: 2 } });
+    await again.close();
+  });
+
+  test("records a merge, and a review that sends a PR back", async () => {
+    await as("ana")("createTeam", { name: "web" });
+    await as("ana")("addMember", { team: "web", login: "bo" });
+    const merging = await as("ana")("deposit", { url: pr(1), team: "web" });
+    const reviewing = pr(2, "bo");
+    await as("ana")("deposit", { url: reviewing, team: "web" });
+    const ana = await listen("ana");
+    fake.pulls.set(merging.body.url, { state: "MERGED", author: { login: "cy" }, reviews: { nodes: [] } });
+    fake.open(reviewing, "bo", [{ author: { login: "ana" }, state: "APPROVED", submittedAt: later(1) }]);
+    await poll(db, fake.github);
+    expect(await ana.next()).toMatchObject({ kind: "left", reason: "merged", team: "web", deposit: { number: 1 } });
+    expect(await ana.next()).toMatchObject({ kind: "returned", team: "web", person: "bo", deposit: { number: 2 } });
+    await ana.close();
   });
 });

@@ -2,8 +2,8 @@
 name: verify-server
 description: >
   Verify a change to the prq server itself: sessions and cookies, the database and its migrations,
-  startup, and the dev server. Use after changing those parts of `packages/server`, and after adding
-  a migration.
+  the event stream, startup, and the dev server. Use after changing those parts of `packages/server`,
+  and after adding a migration.
 ---
 
 # Verify the server
@@ -18,6 +18,7 @@ The server is proven when each part the change touches works on a live server wi
 - `packages/server/src/app.ts`
 - `packages/server/src/db.ts`
 - `packages/server/src/dev.ts`
+- `packages/server/src/events.ts`
 - `packages/server/src/index.ts`
 
 ## 1. Run the checks
@@ -50,13 +51,30 @@ The rest of the browser sign-in needs real GitHub, in the `verify-github` skill.
 
 **Done when:** each branch the change touches answers as you expect.
 
-## 4. Restart, when the change touches startup or the database
+## 4. The event stream, when the change records or streams events
+
+Start `pnpm dev` as a background process. Open a stream for ana and one for bo as background processes, each writing to its own file. curl needs `-N`, or it holds the events in its buffer:
+
+```sh
+curl -sN -H "authorization: Bearer $(cat .scratch/dev/ana/token)" "$(cat .scratch/dev/url)/api/events" > .scratch/dev/ana.events
+```
+
+1. As ana, make each change the change touches, such as `create-team`, a team deposit, a personal deposit, `update`, `move`, and `add-member` for bo.
+2. Read both files. Each event shows `id:`, `event:` with its kind, and `data:` with the event as JSON.
+3. Open a new stream with `-H 'last-event-id: <an id from step 2>'`. It sends every later event you can see right away.
+4. Leave a stream idle for 30 seconds. It sends a `: heartbeat` line.
+
+The dev server's fake GitHub can't merge or review a PR while it runs, so the tests cover the poller's `left` and `returned` events.
+
+**Done when:** ana's file has an event for each change she can see, and bo's file has only the events for the team after he joined it, and none for ana's personal inbox.
+
+## 5. Restart, when the change touches startup or the database
 
 Make a deposit on the dev server, stop it, and start it again on the same `--dir`.
 
 **Done when:** the deposit is still in the inbox after the restart.
 
-## 5. Write the evidence
+## 6. Write the evidence
 
 For each step you ran, record the commands and their output, trimmed to the lines that show the result.
 
@@ -64,3 +82,4 @@ For each step you ran, record the commands and their output, trimmed to the line
 
 - PGlite lets only one process open a data folder. Stop one server before you start another on the same folder.
 - A 500 reply means the server logged a stack trace. Read it in the server's output.
+- The stream decides who sees an event by the memberships when it sends it. A new member gets the team's events from when they joined, not its history.
