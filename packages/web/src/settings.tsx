@@ -222,7 +222,7 @@ function TimeField({ label, value, onSave }: { label: string; value: string; onS
       defaultValue={value}
       aria-label={label}
       onBlur={(event) => event.target.value && event.target.value !== value && onSave(event.target.value)}
-      className={`${field} h-7 w-28 px-2`}
+      className={`${field} h-7 w-32 px-2`}
     />
   );
 }

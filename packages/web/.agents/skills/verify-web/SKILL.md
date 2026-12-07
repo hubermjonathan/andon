@@ -50,3 +50,4 @@ Put the screenshots in the PR body with `![alt](./file.png)` and attach them wit
 - The dev server builds into `.scratch/dev/web`. `bin/prq serve` serves `packages/web/dist`, which `pnpm build` writes. A change to how the server serves the UI needs a check on both.
 - The page refetches what it shows after each event on the stream. Data you fetch outside `useCall` won't update live.
 - Setting a `<select>`'s value from a script doesn't reach React. Use your browser tool's action for picking an option.
+- A time field saves when it loses focus. Keys a browser tool sends go into whichever part of the time has focus, so read the saved value back with `bin/prq team`.

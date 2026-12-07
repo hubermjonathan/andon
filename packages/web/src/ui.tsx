@@ -75,7 +75,10 @@ export const field =
 
 export function Avatar({ login }: { login: string }) {
   return (
-    <span className="inline-grid size-5 flex-none place-items-center rounded-full bg-primary/15 font-semibold text-[10px] text-primary uppercase">
+    <span
+      aria-hidden="true"
+      className="inline-grid size-5 flex-none place-items-center rounded-full bg-primary/15 font-semibold text-[10px] text-primary uppercase"
+    >
       {login[0]}
     </span>
   );
