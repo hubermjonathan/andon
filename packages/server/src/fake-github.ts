@@ -108,8 +108,13 @@ export async function fakeGitHub() {
     github: connect(app, { api: url, web: url }),
     url,
     pulls,
-    open: (pr: string, author: string, reviews: Pull["reviews"]["nodes"] = []) => {
-      pulls.set(pr, { state: "OPEN", author: { login: author }, reviews: { nodes: reviews } });
+    open: (
+      pr: string,
+      author: string,
+      reviews: Pull["reviews"]["nodes"] = [],
+      title = `Change ${pr.split("/").pop()}`,
+    ) => {
+      pulls.set(pr, { state: "OPEN", title, author: { login: author }, reviews: { nodes: reviews } });
       return pr;
     },
     signInAs: (login: string) => {

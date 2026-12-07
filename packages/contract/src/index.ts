@@ -37,6 +37,7 @@ const Deposit = z.strictObject({
     .nullable()
     .describe("The team whose inbox it's in, or for a personal deposit, the team it's headed for"),
   depositor: z.string(),
+  title: z.string().nullable().describe("The PR's title on GitHub"),
   author: z.string().nullable().describe("Who opened the PR on GitHub"),
   fromTeam: z.boolean().nullable().describe("Whether the PR's author is on the deposit's team, or null with no team"),
   note: z.string().nullable(),
