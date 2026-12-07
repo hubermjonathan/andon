@@ -22,6 +22,7 @@ export async function fakeGitHub() {
   const codes = new Map<string, string>();
   const installationTokens = new Map<string, string>();
   let next = "ana";
+  let callback = "";
 
   const signedByApp = (c: Context) => {
     const [head, body, signature] = (c.req.header("authorization")?.replace("Bearer ", "") ?? "").split(".");
@@ -39,7 +40,24 @@ export async function fakeGitHub() {
     return { access_token: token, token_type: "bearer", scope: "" };
   };
 
+  const issue = (login: string) => {
+    const code = random();
+    codes.set(code, login);
+    return code;
+  };
+  const attribute = (text: string) => text.replace(/[&"<>]/g, (char) => `&#${char.charCodeAt(0)};`);
+
   const fake = new Hono();
+  fake.get("/login/oauth/authorize", (c) =>
+    c.html(`<!doctype html><title>Fake GitHub</title>
+<form action="/login/oauth/authorize/approve"><p>Sign in to prq on the fake GitHub as</p>
+<input name="login" value="ana" autofocus><input type="hidden" name="state" value="${attribute(c.req.query("state") ?? "")}">
+<button>Authorize</button></form>`),
+  );
+  fake.get("/login/oauth/authorize/approve", (c) => {
+    const query = new URLSearchParams({ code: issue(c.req.query("login") ?? ""), state: c.req.query("state") ?? "" });
+    return c.redirect(`${callback}?${query}`);
+  });
   fake.get("/app/installations", (c) =>
     signedByApp(c) ? c.json(installed.map((login, i) => ({ id: i + 1, account: { login } }))) : c.json({}, 401),
   );
@@ -120,10 +138,9 @@ export async function fakeGitHub() {
     signInAs: (login: string) => {
       next = login;
     },
-    code: (login: string) => {
-      const code = random();
-      codes.set(code, login);
-      return code;
+    code: issue,
+    callbackTo: (url: string) => {
+      callback = url;
     },
     close: () => server.close(),
   };

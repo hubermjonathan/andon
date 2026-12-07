@@ -7,6 +7,7 @@ prq is a PR inbox. People and their agents deposit pull requests when they judge
 - `packages/contract`: the operation table. Each operation has a name, an HTTP method and path, a Zod input, and a Zod output. The server's routes, the CLI's commands, and the MCP tools all come from it, so add or change an operation here first.
 - `packages/server`: the Hono server, one handler for each operation, which the type check requires, the sign-in routes, the poller that follows each deposited PR, and the event stream at `/api/events`, which sends each recorded event to the people who can see it. Only `github.ts` talks to GitHub. The database is PGlite through raw SQL. A migration in `packages/server/migrations/` never changes after it lands.
 - `packages/cli`: the `prq` CLI and `prq mcp`. Both call the server over HTTP with the token in `~/.config/prq/token`, or in `PRQ_TOKEN`.
+- `packages/web`: the web UI, in React and Tailwind, built with Vite. It calls the same operations as the CLI, with the session cookie, and refetches what it shows after each event on the stream. The server serves `packages/web/dist`, which `pnpm build` writes.
 - `bin/prq`: runs the CLI from a checkout.
 
 ## Work here
@@ -14,7 +15,7 @@ prq is a PR inbox. People and their agents deposit pull requests when they judge
 - Node 22.18 or later runs the TypeScript directly. Use only syntax that type stripping erases, so no enums, namespaces, or constructor parameter properties, and import local files with their `.ts` extension.
 - `pnpm check` runs Biome, the type check, the verify skills' coverage check, and the tests. Run it before every commit.
 - The tests run on an in-memory PGlite, against the fake GitHub in `packages/server/src/fake-github.ts`. It answers with the shapes the real API returns, so check a new GitHub call against the real API before you fake it.
-- `pnpm dev` runs a local server against the fake GitHub, with three users signed in. A server on real GitHub needs a GitHub App: `bin/prq setup github` creates one and saves its keys in `~/.config/prq/github-app.json`.
+- `pnpm dev` runs a local server against the fake GitHub, with three users signed in, and serves the web UI, which it rebuilds each time you change it. A server on real GitHub needs a GitHub App: `bin/prq setup github` creates one and saves its keys in `~/.config/prq/github-app.json`.
 - Keep this repo free of any one company's names, hosts, and config. A company's deployment lives in that company's own repo, on top of the published package.
 - Commit subjects are `<scope>: <description>`, 50 characters at most. Changes land through PRs, squash-merged.
 

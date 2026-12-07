@@ -1,6 +1,7 @@
 import { once } from "node:events";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { fileURLToPath } from "node:url";
 import { serve as listen } from "@hono/node-server";
 import { createApp } from "./app.ts";
 import { openDb } from "./db.ts";
@@ -13,15 +14,17 @@ type ServeOptions = {
   port: number;
   host: string;
   dataDir?: string;
+  web?: string;
   github: GitHub;
 };
 
 const every = 2 * 60 * 1000;
+const web = fileURLToPath(new URL("../../web/dist/", import.meta.url));
 
 export async function serve(options: ServeOptions) {
   const db = await openDb(options.dataDir);
   const server = listen({
-    fetch: createApp(db, options.github).fetch,
+    fetch: createApp(db, options.github, options.web ?? web).fetch,
     port: options.port,
     hostname: options.host,
   }) as Server;
