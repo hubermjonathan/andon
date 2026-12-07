@@ -1,0 +1,66 @@
+---
+name: verify-server
+description: >
+  Verify a change to the prq server itself: sessions and cookies, the database and its migrations,
+  startup, and the dev server. Use after changing those parts of `packages/server`, and after adding
+  a migration.
+---
+
+# Verify the server
+
+The server is proven when each part the change touches works on a live server with real data on disk, not only on the tests' empty in-memory database.
+
+## Files this skill covers
+
+- `packages/server/migrations/`
+- `packages/server/package.json`
+- `packages/server/src/app.test.ts`
+- `packages/server/src/app.ts`
+- `packages/server/src/db.ts`
+- `packages/server/src/dev.ts`
+- `packages/server/src/index.ts`
+
+## 1. Run the checks
+
+Run `pnpm check`.
+
+**Done when:** `pnpm check` passes on the commit you're verifying.
+
+## 2. Upgrade real data, when the change adds a migration
+
+The tests start from an empty database every time, so only this step catches a migration that breaks data that's already there.
+
+1. Make a worktree at the base: `git worktree add .scratch/worktrees/base $(git merge-base HEAD origin/main)`, and run `pnpm install` in it.
+2. From your checkout, start the base's dev server as a background process: `node .scratch/worktrees/base/packages/server/src/dev.ts --dir .scratch/upgrade`. Give every table rows: create a team, add a member and a category, deposit, update, and move. Then stop the server.
+3. Start your own dev server on the same folder: `node packages/server/src/dev.ts --dir .scratch/upgrade`.
+4. Read the rows back with `bin/prq inbox` and `bin/prq team`, as the users who made them.
+5. Stop the server, and remove the worktree with `git worktree remove .scratch/worktrees/base`.
+
+**Done when:** the new code starts on the old data with no error, and every row made on the base reads back as you expect, new columns included.
+
+## 3. Sign-in, when the change touches `app.ts`
+
+Start `pnpm dev` as a background process, and check each branch the change touches:
+
+- With no token, `/api/me` answers 401: `curl -s -o /dev/null -w '%{http_code}\n' "$(cat .scratch/dev/url)/api/me"`.
+- A bearer token and the `prq_session` cookie both sign in: `curl -s -b "prq_session=$(cat .scratch/dev/bo/token)" "$(cat .scratch/dev/url)/api/me"`.
+- `/auth/github` redirects to GitHub's authorize URL and sets `prq_state`: `curl -si "$(cat .scratch/dev/url)/auth/github"`. Cookies are `Secure` only behind HTTPS, so add `-H 'x-forwarded-proto: https'` to see the flag.
+
+The rest of the browser sign-in needs real GitHub, in the `verify-github` skill.
+
+**Done when:** each branch the change touches answers as you expect.
+
+## 4. Restart, when the change touches startup or the database
+
+Make a deposit on the dev server, stop it, and start it again on the same `--dir`.
+
+**Done when:** the deposit is still in the inbox after the restart.
+
+## 5. Write the evidence
+
+For each step you ran, record the commands and their output, trimmed to the lines that show the result.
+
+## Where the server goes wrong
+
+- PGlite lets only one process open a data folder. Stop one server before you start another on the same folder.
+- A 500 reply means the server logged a stack trace. Read it in the server's output.
