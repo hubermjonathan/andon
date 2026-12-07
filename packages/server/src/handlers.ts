@@ -51,8 +51,7 @@ type TeamRow = {
   skip_quiet_hours: number[];
 };
 
-const unique = <T extends string | number>(list: T[]) =>
-  [...new Set(list)].sort((a, b) => (typeof a === "number" ? a - (b as number) : String(a).localeCompare(String(b))));
+const unique = <T extends string | number>(list: T[]) => [...new Set(list)].sort();
 
 const duplicate = (error: unknown) => (error as { code?: string }).code === "23505";
 
