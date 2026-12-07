@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { call, useCall } from "./api.ts";
-import { Button, field, levels, navigate, PriorityPicker } from "./ui.tsx";
+import { Avatar, Button, field, levels, navigate, PriorityPicker } from "./ui.tsx";
 
 function Modal({
   title,
@@ -79,7 +79,7 @@ export function DepositDialog({ team, teams, onClose }: { team?: string; teams: 
   const [category, setCategory] = useState("");
   const [note, setNote] = useState("");
   const target = inbox || headed;
-  const categories = useCall("team", target ? { team: target } : null).data?.categories ?? [];
+  const categories = useCall("team", target ? { team: target } : null).data?.categories.map((c) => c.name) ?? [];
   return (
     <Modal
       title="Deposit a pull request"
@@ -192,7 +192,10 @@ export function CreateTeam({ onClose }: { onClose: () => void }) {
       subtitle="You become its first member. Each member can add others."
       action="Create team"
       onClose={onClose}
-      onSubmit={async () => navigate(`/teams/${(await call("createTeam", { name: name.trim() })).name}`)}
+      onSubmit={async () => {
+        const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        navigate(`/teams/${(await call("createTeam", { name: name.trim(), timeZone })).name}`);
+      }}
     >
       <Field label="Name">
         {(id) => (
@@ -206,6 +209,44 @@ export function CreateTeam({ onClose }: { onClose: () => void }) {
           />
         )}
       </Field>
+    </Modal>
+  );
+}
+
+export function ReviewersDialog({
+  title,
+  subtitle,
+  members,
+  selected,
+  onSave,
+  onClose,
+}: {
+  title: string;
+  subtitle: string;
+  members: string[];
+  selected: string[];
+  onSave: (reviewers: string[]) => Promise<unknown>;
+  onClose: () => void;
+}) {
+  const [chosen, setChosen] = useState(selected);
+  return (
+    <Modal title={title} subtitle={subtitle} action="Save" onClose={onClose} onSubmit={() => onSave(chosen)}>
+      <div className="flex flex-col gap-0.5">
+        {members.map((login) => (
+          <label key={login} className="flex h-8 items-center gap-2.5 rounded-lg px-2 hover:bg-hover">
+            <input
+              type="checkbox"
+              checked={chosen.includes(login)}
+              onChange={() =>
+                setChosen(chosen.includes(login) ? chosen.filter((other) => other !== login) : [...chosen, login])
+              }
+              className="accent-primary"
+            />
+            <Avatar login={login} />
+            {login}
+          </label>
+        ))}
+      </div>
     </Modal>
   );
 }

@@ -42,6 +42,18 @@ export const select = `select d.*, case when d.team is null then null else exist
   select 1 from memberships m where m.team = d.team and m.login = d.author) end as from_team from deposits d`;
 const order = "order by priority asc nulls last, deposited_at asc, id asc";
 
+type TeamRow = {
+  reviewers: string[];
+  time_zone: string;
+  quiet_start: string;
+  quiet_end: string;
+  notify: number[];
+  skip_quiet_hours: number[];
+};
+
+const unique = <T extends string | number>(list: T[]) =>
+  [...new Set(list)].sort((a, b) => (typeof a === "number" ? a - (b as number) : String(a).localeCompare(String(b))));
+
 const duplicate = (error: unknown) => (error as { code?: string }).code === "23505";
 
 export const inboxOf = (row: { person: string | null; team: string | null }) =>
@@ -53,15 +65,26 @@ export function handlers(db: Db, github: GitHub): Handlers {
   }
 
   async function team(name: string): Promise<Output<"team">> {
-    const found = await db.query("select 1 from teams where name = $1", [name]);
-    if (!found.rows[0]) throw new Failure(404, `There's no team named ${name}`);
+    const row = (await db.query<TeamRow>("select * from teams where name = $1", [name])).rows[0];
+    if (!row) throw new Failure(404, `There's no team named ${name}`);
     const members = await db.query<{ login: string }>("select login from memberships where team = $1 order by login", [
       name,
     ]);
-    const categories = await db.query<{ name: string }>("select name from categories where team = $1 order by name", [
+    const categories = await db.query<{ name: string; reviewers: string[] }>(
+      "select name, reviewers from categories where team = $1 order by name",
+      [name],
+    );
+    return {
       name,
-    ]);
-    return { name, members: members.rows.map((r) => r.login), categories: categories.rows.map((r) => r.name) };
+      members: members.rows.map((r) => r.login),
+      categories: categories.rows,
+      reviewers: row.reviewers,
+      timeZone: row.time_zone,
+      quietStart: row.quiet_start,
+      quietEnd: row.quiet_end,
+      notify: row.notify,
+      skipQuietHours: row.skip_quiet_hours,
+    };
   }
 
   async function changed(name: string) {
@@ -76,10 +99,16 @@ export function handlers(db: Db, github: GitHub): Handlers {
     return found;
   }
 
+  function reviewers(found: Output<"team">, list: string[]) {
+    const stranger = list.find((login) => !found.members.includes(login));
+    if (stranger) throw new Failure(400, `${stranger} isn't a member of ${found.name}`);
+    return unique(list);
+  }
+
   async function category(teamName: string | null, name: string | undefined) {
     if (name === undefined) return;
     if (!teamName) throw new Failure(400, "A category belongs to a team, so name the team too");
-    if (!(await team(teamName)).categories.includes(name)) {
+    if (!(await team(teamName)).categories.some((c) => c.name === name)) {
       throw new Failure(400, `${teamName} has no category named ${name}`);
     }
   }
@@ -101,10 +130,10 @@ export function handlers(db: Db, github: GitHub): Handlers {
       return { login: caller, teams: teams.rows.map((r) => r.team) };
     },
 
-    async createTeam({ name }, caller) {
+    async createTeam({ name, timeZone }, caller) {
       try {
         await db.transaction(async (tx) => {
-          await tx.query("insert into teams (name) values ($1)", [name]);
+          await tx.query("insert into teams (name, time_zone) values ($1, $2)", [name, timeZone ?? "UTC"]);
           await tx.query("insert into memberships (team, login) values ($1, $2)", [name, caller]);
         });
       } catch (error) {
@@ -133,6 +162,34 @@ export function handlers(db: Db, github: GitHub): Handlers {
         if (duplicate(error)) throw new Failure(409, `${name} already has a category named ${categoryName}`);
         throw error;
       }
+      return changed(name);
+    },
+
+    async updateTeam({ team: name, ...change }, caller) {
+      const found = await member(name, caller);
+      const next = { ...found, ...change };
+      const notify = unique(next.notify);
+      const skip = unique(next.skipQuietHours);
+      const loud = skip.find((priority) => !notify.includes(priority));
+      if (loud !== undefined) throw new Failure(400, `P${loud} doesn't notify, so it can't skip quiet hours`);
+      await db.query(
+        `update teams set reviewers = $2, time_zone = $3, quiet_start = $4, quiet_end = $5, notify = $6,
+         skip_quiet_hours = $7 where name = $1`,
+        [name, reviewers(found, next.reviewers), next.timeZone, next.quietStart, next.quietEnd, notify, skip],
+      );
+      return changed(name);
+    },
+
+    async updateCategory({ team: name, category: categoryName, reviewers: list }, caller) {
+      const found = await member(name, caller);
+      if (!found.categories.some((c) => c.name === categoryName)) {
+        throw new Failure(404, `${name} has no category named ${categoryName}`);
+      }
+      await db.query("update categories set reviewers = $3 where team = $1 and name = $2", [
+        name,
+        categoryName,
+        reviewers(found, list),
+      ]);
       return changed(name);
     },
 

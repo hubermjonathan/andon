@@ -29,7 +29,7 @@ One fixed scale covers every PR. The level says how soon the team reviews it, wh
 
 - Every deposit starts unset unless the depositor picks a level.
 - prq marks each PR as from the team or from another team, by its author, so people can filter on it.
-- Each team defines its own categories. Each category has a list of reviewers, and the team has a default list for PRs with no category.
+- Each team defines its own categories. Each category has a list of reviewers, and the team has a default list for PRs with no category. A category with no reviewers uses the default list, and an empty default list means every member. Each reviewer is a member.
 - Any member, or their agent, sets the priority and category, at deposit time or later.
 
 ## Teams
@@ -42,6 +42,7 @@ One fixed scale covers every PR. The level says how soon the team reviews it, wh
 
 - A deposit into your personal inbox notifies you, on desktop only. Plugins don't post it.
 - Each team picks which priorities notify, and which of those skip quiet hours. A new team notifies on P0, P1, and P2, and only P0 skips quiet hours.
+- A new team's quiet hours are 7 PM to 8 AM, in the time zone of the browser that created it, or UTC from the CLI and MCP. Quiet hours that start and end at the same time mean none.
 - A team deposit at one of those priorities notifies the category's reviewers on desktop. The depositor and the author are left out.
 - A priority that skips quiet hours notifies right away, at any hour. The others wait until quiet hours end.
 - When a member raises a team deposit to a priority that notifies, prq notifies as if the PR had just landed at that priority.

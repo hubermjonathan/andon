@@ -174,6 +174,57 @@ describe("teams", () => {
     expect((await as("ana")("deposit", { url: pr(1), team: "web", category: "be" })).body.category).toBe("be");
   });
 
+  test("a new team notifies on P0 to P2, and only P0 skips its quiet hours", async () => {
+    const made = await as("bo")("createTeam", { name: "ios", timeZone: "America/Los_Angeles" });
+    expect(made.body).toMatchObject({
+      reviewers: [],
+      timeZone: "America/Los_Angeles",
+      quietStart: "19:00",
+      quietEnd: "08:00",
+      notify: [0, 1, 2],
+      skipQuietHours: [0],
+    });
+    expect((await as("ana")("team", { team: "web" })).body.timeZone).toBe("UTC");
+    expect((await as("ana")("createTeam", { name: "mac", timeZone: "Mars/Olympus" })).status).toBe(400);
+  });
+
+  test("a member changes when the team notifies", async () => {
+    const changed = await as("ana")("updateTeam", {
+      team: "web",
+      timeZone: "Europe/Berlin",
+      quietStart: "22:00",
+      quietEnd: "07:30",
+      notify: [3, 1, 1],
+      skipQuietHours: [1],
+    });
+    expect(changed.body).toMatchObject({
+      timeZone: "Europe/Berlin",
+      quietStart: "22:00",
+      quietEnd: "07:30",
+      notify: [1, 3],
+      skipQuietHours: [1],
+    });
+    expect(await as("ana")("updateTeam", { team: "web", notify: [3] })).toEqual({
+      status: 400,
+      body: { error: "P1 doesn't notify, so it can't skip quiet hours" },
+    });
+    expect((await as("ana")("updateTeam", { team: "web", quietStart: "7pm" })).status).toBe(400);
+    expect((await as("bo")("updateTeam", { team: "web", notify: [0] })).status).toBe(403);
+  });
+
+  test("each category's reviewers, and the default ones, are members", async () => {
+    await as("ana")("addMember", { team: "web", login: "bo" });
+    await as("ana")("addCategory", { team: "web", name: "be" });
+    const set = await as("bo")("updateCategory", { team: "web", category: "be", reviewers: ["bo", "ana", "bo"] });
+    expect(set.body.categories).toEqual([{ name: "be", reviewers: ["ana", "bo"] }]);
+    expect((await as("ana")("updateTeam", { team: "web", reviewers: ["bo"] })).body.reviewers).toEqual(["bo"]);
+    expect(await as("ana")("updateCategory", { team: "web", category: "be", reviewers: ["cy"] })).toEqual({
+      status: 400,
+      body: { error: "cy isn't a member of web" },
+    });
+    expect((await as("ana")("updateCategory", { team: "web", category: "fe", reviewers: [] })).status).toBe(404);
+  });
+
   test("a personal deposit headed for a team moves there with its priority and category", async () => {
     await as("ana")("addCategory", { team: "web", name: "be" });
     const made = await as("ana")("deposit", { url: pr(1), for: "web", category: "be", priority: 1 });

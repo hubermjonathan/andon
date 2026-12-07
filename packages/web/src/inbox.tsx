@@ -29,7 +29,7 @@ const matches = (deposit: Deposit, query: string) =>
 
 export function Inbox({ team, teams }: { team?: string; teams: string[] }) {
   const inbox = useCall("inbox", team ? { team } : {});
-  const categories = useCall("team", team ? { team } : null).data?.categories ?? [];
+  const categories = useCall("team", team ? { team } : null).data?.categories.map((c) => c.name) ?? [];
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [selected, setSelected] = useState<number>();
@@ -193,7 +193,7 @@ function Labeled({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function Panel({ deposit: d, onClose }: { deposit: Deposit; onClose: () => void }) {
-  const categories = useCall("team", d.team ? { team: d.team } : null).data?.categories ?? [];
+  const categories = useCall("team", d.team ? { team: d.team } : null).data?.categories.map((c) => c.name) ?? [];
   const [error, setError] = useState<string>();
   const save = (change: { priority?: number; category?: string; note?: string }) =>
     call("update", { id: d.id, ...change }).then(
