@@ -10,7 +10,7 @@ import { visible } from "./events.ts";
 import { fakeGitHub } from "./fake-github.ts";
 import echo from "./fake-plugin/index.ts";
 import { notifier, quietUntil } from "./notify.ts";
-import { consumer, definePlugin, startPlugins } from "./plugins.ts";
+import { consumer, definePlugin, loadPlugin, startPlugins } from "./plugins.ts";
 import { poll } from "./poll.ts";
 import { run } from "./scheduler.ts";
 
@@ -525,6 +525,13 @@ describe("plugins", () => {
     await startPlugins(db, [echo]);
     app = createApp(db, fake.github, undefined, [echo]);
     await as("ana")("createTeam", { name: "web" });
+  });
+
+  test("loads a plugin by its path, from the folder the server runs in", async () => {
+    const path = "packages/server/src/fake-plugin/index.ts";
+    expect((await loadPlugin(path)).name).toBe("echo");
+    expect((await loadPlugin(`./${path}`)).name).toBe("echo");
+    await expect(loadPlugin("no-such-plugin")).rejects.toThrow(/Cannot find module/);
   });
 
   test("lists each plugin with the JSON schema of its settings, with secrets marked", async () => {

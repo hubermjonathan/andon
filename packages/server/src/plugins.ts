@@ -1,5 +1,6 @@
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Output, StreamEvent } from "@prq/contract";
 import { z } from "zod";
@@ -34,7 +35,7 @@ export const definePlugin = <T extends Schema = Schema, P extends Schema = Schem
   plugin as unknown as Plugin;
 
 export async function loadPlugin(spec: string) {
-  const path = createRequire(join(process.cwd(), "prq.js")).resolve(spec);
+  const path = existsSync(resolve(spec)) ? resolve(spec) : createRequire(join(process.cwd(), "prq.js")).resolve(spec);
   const loaded = ((await import(pathToFileURL(path).href)) as { default?: Plugin }).default;
   if (!loaded?.name) throw new Error(`${spec} doesn't export a prq plugin as its default`);
   return loaded;
