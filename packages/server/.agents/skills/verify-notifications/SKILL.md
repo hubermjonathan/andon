@@ -37,6 +37,7 @@ Run `pnpm check`. The `notifications` tests in `packages/server/src/app.test.ts`
    - Quiet hours: set them to end two minutes from now, then deposit at P1. Nothing comes until they end, then it comes within a minute.
    - A priority that skips quiet hours: it comes right away, even in quiet hours.
    - A raise to a priority that notifies: it comes with `"reason":"raised"`, and not to whoever raised it.
+   - A deposit into bo's own inbox, made as bo: bo gets it right away, even in quiet hours.
 5. Hold a notification in quiet hours, then stop the server. Start it again with the same folder after quiet hours end, and check that the notification comes then.
 
 **Done when:** each case shows on bo's stream when you expected it, and ana's stream has no `notify` event for bo.

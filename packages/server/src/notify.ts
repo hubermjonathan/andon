@@ -56,9 +56,8 @@ async function plan(db: Db, event: StreamEvent, now: Date) {
       data: { deposit: d.id, person, team: d.person === null ? d.team : null, reason } satisfies Planned,
     });
   if (d.person !== null) {
-    if ((event.kind === "deposited" || event.kind === "returned") && event.by !== d.person) {
-      await job(d.person, event.kind === "returned" ? "returned" : "landed", now);
-    }
+    if (event.kind === "deposited") await job(d.person, "landed", now);
+    if (event.kind === "returned") await job(d.person, "returned", now);
     return;
   }
   const landed = event.kind === "deposited" || event.kind === "moved";

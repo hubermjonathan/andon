@@ -40,7 +40,7 @@ One fixed scale covers every PR. The level says how soon the team reviews it, wh
 
 ## Notifications
 
-- A PR that lands in your personal inbox notifies you, on desktop only, unless you put it there yourself, so a review that sends your PR back notifies you. It comes right away, at any hour. Plugins don't post it.
+- A PR that lands in your personal inbox notifies you, on desktop only, even when you deposit it yourself, so a deposit by one of your agents notifies you, and so does a review that sends your PR back. It comes right away, at any hour. Plugins don't post it.
 - Each team picks which priorities notify, and which of those skip quiet hours. A new team notifies on P0, P1, and P2, and only P0 skips quiet hours.
 - A new team's quiet hours are 7 PM to 8 AM, in the time zone of the browser that created it, or UTC from the CLI and MCP. Quiet hours that start and end at the same time mean none.
 - A team deposit at one of those priorities notifies the category's reviewers on desktop. The depositor, the author, and whoever moved it into the inbox are left out.

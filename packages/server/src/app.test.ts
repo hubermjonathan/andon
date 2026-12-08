@@ -486,7 +486,7 @@ describe("notifications", () => {
     expect(await notified()).toEqual(["dee #1 raised"]);
   });
 
-  test("a review that sends a PR back notifies its author at any hour, and your own deposit doesn't", async () => {
+  test("a PR that lands in your personal inbox notifies you at any hour, even when you deposit it", async () => {
     await as("bo")("deposit", { url: pr(5, "bo") });
     const url = pr(1, "bo");
     await as("ana")("deposit", { url, team: "web" });
@@ -494,7 +494,7 @@ describe("notifications", () => {
     fake.open(url, "bo", [{ author: { login: "ana" }, state: "APPROVED", submittedAt: new Date().toISOString() }]);
     await poll(db, fake.github);
     await notifications(db, at("23:00"));
-    expect(await notified()).toEqual(["bo #1 returned"]);
+    expect(await notified()).toEqual(["bo #1 returned", "bo #5 landed"]);
   });
 
   test("quiet hours end on time across midnight and a daylight saving change", () => {
