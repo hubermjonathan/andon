@@ -531,7 +531,7 @@ describe("plugins", () => {
     const path = "packages/server/src/fake-plugin/index.ts";
     expect((await loadPlugin(path)).name).toBe("echo");
     expect((await loadPlugin(`./${path}`)).name).toBe("echo");
-    await expect(loadPlugin("no-such-plugin")).rejects.toThrow(/Cannot find module/);
+    await expect(loadPlugin("no-such-plugin")).rejects.toThrow("Can't find the plugin no-such-plugin.");
   });
 
   test("lists each plugin with the JSON schema of its settings, with secrets marked", async () => {

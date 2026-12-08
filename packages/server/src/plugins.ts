@@ -34,8 +34,17 @@ export type Plugin<T extends Schema = Schema, P extends Schema = Schema> = {
 export const definePlugin = <T extends Schema = Schema, P extends Schema = Schema>(plugin: Plugin<T, P>) =>
   plugin as unknown as Plugin;
 
+function find(spec: string) {
+  if (existsSync(resolve(spec))) return resolve(spec);
+  try {
+    return createRequire(join(process.cwd(), "prq.js")).resolve(spec);
+  } catch {
+    throw new Error(`Can't find the plugin ${spec}. Name a package installed where prq runs, or the path to its file.`);
+  }
+}
+
 export async function loadPlugin(spec: string) {
-  const path = existsSync(resolve(spec)) ? resolve(spec) : createRequire(join(process.cwd(), "prq.js")).resolve(spec);
+  const path = find(spec);
   const loaded = ((await import(pathToFileURL(path).href)) as { default?: Plugin }).default;
   if (!loaded?.name) throw new Error(`${spec} doesn't export a prq plugin as its default`);
   return loaded;
