@@ -5,7 +5,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./fake-github": "./src/fake-github.ts",
-    "./fake-plugin": "./src/fake-plugin/index.ts"
+    "./fake-plugin": "./src/fake-plugin/index.ts",
+    "./testing": "./src/testing.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.6.1",

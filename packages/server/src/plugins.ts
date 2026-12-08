@@ -7,7 +7,7 @@ import { z } from "zod";
 import { Failure } from "./app.ts";
 import { type Db, migrate } from "./db.ts";
 import { record } from "./events.ts";
-import { readTeam } from "./handlers.ts";
+import { readTeam, teamInbox } from "./handlers.ts";
 import { type Consumer, cancel, later } from "./scheduler.ts";
 import { type Vault, vault } from "./vault.ts";
 
@@ -16,6 +16,7 @@ type Schema = z.ZodObject;
 export type Context<T extends Schema = Schema, P extends Schema = Schema> = {
   db: Db;
   team(name: string): Promise<Output<"team">>;
+  inbox(team: string): Promise<Output<"inbox">>;
   teamSettings(team: string): Promise<z.output<T>>;
   personSettings(login: string): Promise<z.output<P>>;
   later(key: string, kind: string, runAt: Date, data: object): Promise<void>;
@@ -215,6 +216,7 @@ function consumer(db: Db, plugins: Plugins, plugin: Plugin): Consumer {
   const context: Context = {
     db,
     team: (name) => readTeam(db, name),
+    inbox: (team) => teamInbox(db, team),
     teamSettings: (team) => settings("team", team),
     personSettings: (login) => settings("person", login),
     later: (key, kind, runAt, data) => later(db, { key: prefix + key, kind: prefix + kind, runAt, data }),

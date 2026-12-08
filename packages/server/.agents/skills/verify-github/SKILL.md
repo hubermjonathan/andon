@@ -53,5 +53,6 @@ Record the `gh api` comparisons and the real run's commands and output, trimmed 
 - The app's device flow stays off until someone turns it on in the app's settings, because a manifest can't. Until then, `prq login` fails.
 - A private GitHub App installs only on the account that owns it. To install it on an organization you don't own, create it with `bin/prq setup github --public`.
 - An installation token reads every public repo, including ones the installation leaves out. GitHub answers with no PR, not an error, only for a private repo the installation leaves out. An owner who hasn't installed the app gives prq no token, so prq can't see any of their PRs.
+- The poller asks only for reviews that approve, request changes, or comment. It puts the state of the latest member review, in lowercase, on the `returned` or `left` event it records. The Slack plugin reacts to it.
 - GitHub returns logins in the case people typed them. `github.login()` lowercases them, so compare logins in lowercase.
 - The app only reads. prq never writes to GitHub, so any write in a real run is one the human made or approved.

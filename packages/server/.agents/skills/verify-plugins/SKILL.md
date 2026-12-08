@@ -13,6 +13,7 @@ The plugin loader is proven when a plugin loaded by the server reads and changes
 ## Files this skill covers
 
 - `packages/server/src/plugins.ts`
+- `packages/server/src/testing.ts`
 - `packages/server/src/vault.ts`
 - `packages/server/src/fake-plugin/`
 
@@ -56,4 +57,5 @@ Record each command and its output, trimmed to the lines that show the result.
 - prq seals each secret with AES-256-GCM before it stores it, as `prq1:` and then the IV, tag, and ciphertext in base64. The key lives in a file outside the database: `~/.config/prq/secret-key`, which `prq serve` makes the first time it loads a plugin, or the file `--secret-key` names. A secret that won't open with the server's key reads as unset, and the server's output says to set it again. prq never sends a secret back, on the API or on the event stream. A plugin reads it with `context.teamSettings` or `context.personSettings`.
 - A plugin reads events from its own cursor, `plugin:<name>`. The first time the server loads a plugin, its cursor starts at the latest event, so the plugin skips what came before.
 - prq records a plugin's migrations as `<plugin>/<file>` in the `migrations` table, and prefixes its job keys and kinds with `<plugin>:`. Name a plugin's tables after it, such as `echo_posts`.
+- A plugin reads a team's inbox with `context.inbox`, and reuses the core's `quietUntil` and `reviewersOf` from `@prq/server`. Its tests run it on the real server through `@prq/server/testing`, as `packages/slack` does.
 - One plugin's failure doesn't stop the others. An event a plugin fails on stays unread, and the plugin gets it again at each tick until it succeeds. A failed job is gone. A job for a plugin the server didn't load waits until it loads that plugin again. The server's output has each error.

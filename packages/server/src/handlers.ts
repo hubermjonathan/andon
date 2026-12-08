@@ -43,6 +43,10 @@ export const select = `select d.*, case when d.team is null then null else exist
   select 1 from memberships m where m.team = d.team and m.login = d.author) end as from_team from deposits d`;
 const order = "order by priority asc nulls last, deposited_at asc, id asc";
 
+export async function teamInbox(db: Db, team: string) {
+  return (await db.query<Row>(`${select} where person is null and team = $1 ${order}`, [team])).rows.map(deposit);
+}
+
 type TeamRow = {
   reviewers: string[];
   time_zone: string;
@@ -238,8 +242,7 @@ export function handlers(db: Db, github: GitHub, plugins: Plugins = { list: [] }
     async inbox({ team: name }, caller) {
       if (name) {
         await member(name, caller);
-        const rows = await db.query<Row>(`${select} where person is null and team = $1 ${order}`, [name]);
-        return rows.rows.map(deposit);
+        return teamInbox(db, name);
       }
       const rows = await db.query<Row>(`${select} where person = $1 ${order}`, [caller]);
       return rows.rows.map(deposit);

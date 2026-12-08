@@ -45,6 +45,7 @@ function Text({
   type = "text",
   format = String,
   parse = String,
+  empty = null,
   onSave,
 }: {
   label: string;
@@ -52,6 +53,7 @@ function Text({
   type?: string;
   format?: (value: unknown) => string;
   parse?: (text: string) => unknown;
+  empty?: unknown;
   onSave: (value: unknown) => void;
 }) {
   const shown = value === undefined ? "" : format(value);
@@ -62,7 +64,7 @@ function Text({
       defaultValue={shown}
       placeholder="Not set"
       aria-label={label}
-      onBlur={(event) => event.target.value !== shown && onSave(event.target.value ? parse(event.target.value) : null)}
+      onBlur={(event) => event.target.value !== shown && onSave(event.target.value ? parse(event.target.value) : empty)}
       className={`${field} h-7 w-56`}
     />
   );
@@ -144,6 +146,18 @@ function Input({
         options={options}
         value={Array.isArray(value) ? value : []}
         onChange={(chosen) => onSave(chosen)}
+      />
+    );
+  }
+  if (shape.type === "array" && shape.items?.type === "string") {
+    return (
+      <Text
+        label={label}
+        value={value}
+        format={(list) => (list as string[]).join(", ")}
+        parse={(text) => text.split(",").flatMap((item) => item.trim() || [])}
+        empty={[]}
+        onSave={onSave}
       />
     );
   }

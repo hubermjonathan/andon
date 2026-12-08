@@ -336,6 +336,18 @@ describe("GitHub", () => {
     await poll(db, fake.github);
     expect((await as("ana")("inbox", {})).body).toMatchObject([{ person: "ana", team: "web" }]);
   });
+
+  test("records the state of the latest member review, which sent the PR back", async () => {
+    const url = pr(1, "zed");
+    await as("ana")("deposit", { url, team: "web" });
+    fake.open(url, "zed", [
+      { author: { login: "bo" }, state: "COMMENTED", submittedAt: later(1) },
+      { author: { login: "ana" }, state: "CHANGES_REQUESTED", submittedAt: later(2) },
+    ]);
+    await poll(db, fake.github);
+    const returned = await db.query<{ data: { review?: string } }>("select data from events where kind = 'returned'");
+    expect(returned.rows.map((row) => row.data.review)).toEqual(["changes_requested"]);
+  });
 });
 
 describe("event stream", () => {

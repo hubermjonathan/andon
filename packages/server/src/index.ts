@@ -13,6 +13,7 @@ import { poll } from "./poll.ts";
 import { run, serial } from "./scheduler.ts";
 
 export { connect, github, loadApp } from "./github.ts";
+export { quietUntil, reviewersOf } from "./notify.ts";
 export { type Context, definePlugin, loadPlugin, type Plugin } from "./plugins.ts";
 export { secretKey } from "./vault.ts";
 

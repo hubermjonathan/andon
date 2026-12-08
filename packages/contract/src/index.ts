@@ -107,6 +107,10 @@ const DepositEvent = z.strictObject({
   deposit: Deposit,
   before: Deposit.optional().describe("For updated, the deposit before the change"),
   reason: z.enum(["merged", "closed", "reviewed"]).optional().describe("For left, why the PR left the inbox"),
+  review: z
+    .enum(["approved", "changes_requested", "commented"])
+    .optional()
+    .describe("For returned, and for left when reviewed, the state of the member's review"),
 });
 
 const TeamEvent = z.strictObject({

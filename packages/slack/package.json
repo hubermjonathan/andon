@@ -1,0 +1,14 @@
+{
+  "name": "@prq/slack",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./fake-slack": "./src/fake-slack.ts"
+  },
+  "dependencies": {
+    "@prq/contract": "workspace:*",
+    "@prq/server": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

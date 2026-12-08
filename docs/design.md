@@ -62,12 +62,13 @@ One fixed scale covers every PR. The level says how soon the team reviews it, wh
 ### Slack
 
 - `packages/slack` is the first plugin. Each team brings its own Slack bot.
-- Its team settings: the bot token, the channel, which priorities post, the mention hours, the summary hours, and which priorities the summary lists. It posts and lists P0, P1, and P2 until a member changes that.
+- Its team settings: the bot token, the channel, which priorities post, the mention hours, the days with mention hours and summaries, the summary hours, and which priorities the summary lists. It posts and lists P0, P1, and P2, mentions from 9 AM to 5 PM, Monday to Friday, and sends one summary at 9 AM, until a member changes that.
 - Its personal setting is your Slack member ID, so it can mention you.
-- It posts each team deposit at a priority it posts to the team's channel, and mentions the category's reviewers. The depositor and the author are left out.
+- It posts each team deposit at a priority it posts to the team's channel, and mentions the category's reviewers. The depositor and the author are left out. A reviewer with no member ID is named by their GitHub login, with no mention.
+- When a member raises a team deposit to a priority it posts, it posts then, or replies in the post's thread if the PR is posted already. The member who raised it is left out.
 - A post at a priority that skips the team's quiet hours goes out right away, with its mentions. Every other post waits until quiet hours end. If it then goes out outside mention hours, its mentions come later, in a thread reply when mention hours start, if the PR still waits.
-- The reactions on each post follow the PR's reviews, merge, and close.
-- The summary goes out at the summary hours. It lists the waiting PRs at its priorities, by category, and counts the rest.
+- Each post gets a reaction for the member review that sends the PR back, by its state: approved, changes requested, or commented. It gets another when the PR is merged or closed.
+- The summary goes out at the summary hours, on the team's days. It lists the waiting PRs at its priorities, by category, and counts the rest. It skips a team whose inbox is empty.
 
 ## Entry points
 
