@@ -55,7 +55,7 @@ One fixed scale covers every PR. The level says how soon the team reviews it, wh
 - A plugin is a package that the server loads at startup. The server's configuration lists the plugins to load, such as `prq serve --plugins @prq/slack`, and the core code never names one.
 - A plugin reads the same events as the event stream, from a position it saves, so it picks up where it stopped after a restart.
 - A plugin declares its settings as Zod schemas: one for each team, and one for each person. Any member can change a team's settings, like every other team setting. Each person sets their own, once for all their teams.
-- Generic operations read and change a team's plugin settings and your own, so the CLI, MCP, and the web UI reach every plugin's settings. The web UI shows a tab for each plugin.
+- Generic operations read and change a team's plugin settings and your own, so the CLI, MCP, and the web UI reach every plugin's settings. The web UI shows a tab for each plugin in a team's settings and on your own settings page, with a form built from the plugin's schema.
 - A setting that a plugin marks secret, such as a bot token, can be set but never read back. prq encrypts it with the server's secret key, which lives in a file outside the database, so a copy of the database alone doesn't give the secret away.
 - A plugin keeps its own tables through its own migrations, and runs timed work on the server's scheduler.
 

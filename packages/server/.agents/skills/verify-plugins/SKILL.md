@@ -18,7 +18,7 @@ The plugin loader is proven when a plugin loaded by the server reads and changes
 
 ## 1. Run the checks
 
-Run `pnpm check`. The `plugins` tests in `packages/server/src/app.test.ts` run the fake plugin in `packages/server/src/fake-plugin/`, named echo. It has team settings with a secret, personal settings, its own table, an event handler, and a job.
+Run `pnpm check`. The `plugins` tests in `packages/server/src/app.test.ts` run the fake plugin in `packages/server/src/fake-plugin/`, named echo. It has team settings with a secret, personal settings with one field of each kind the web UI's settings form draws, its own table, an event handler, and a job.
 
 **Done when:** `pnpm check` passes on the commit you're verifying.
 
