@@ -27,12 +27,28 @@ export async function cancel(db: Db, key: string) {
   await db.query("delete from jobs where key = $1", [key]);
 }
 
-export async function runDue(db: Db, handlers: Record<string, (data: object) => Promise<void>>, now: Date) {
-  const due = await db.query<{ kind: string; data: object }>(
-    "with due as (delete from jobs where run_at <= $1 returning kind, data, run_at) select * from due order by run_at",
-    [now],
+export type Consumer = {
+  cursor: string;
+  events?: (event: StreamEvent, now: Date) => Promise<void>;
+  jobs?: Record<string, (data: object, now: Date) => Promise<void>>;
+};
+
+const failed = (what: string) => (error: unknown) => console.error(`prq: ${what} failed:`, error);
+
+export async function run(db: Db, consumers: Consumer[], now: Date) {
+  for (const { cursor, events } of consumers) {
+    if (events) await follow(db, cursor, (event) => events(event, now)).catch(failed(`reading events for ${cursor}`));
+  }
+  const jobs: Record<string, (data: object, now: Date) => Promise<void>> = Object.assign(
+    {},
+    ...consumers.map((consumer) => consumer.jobs ?? {}),
   );
-  for (const job of due.rows) await handlers[job.kind]?.(job.data);
+  const due = await db.query<{ key: string; kind: string; data: object }>(
+    `with due as (delete from jobs where run_at <= $1 and kind = any($2) returning key, kind, data, run_at)
+     select * from due order by run_at`,
+    [now, Object.keys(jobs)],
+  );
+  for (const job of due.rows) await jobs[job.kind]?.(job.data, now).catch(failed(`the job ${job.key}`));
 }
 
 export function serial(work: () => Promise<void>) {

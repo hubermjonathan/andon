@@ -2,7 +2,7 @@ import type { Output, StreamEvent } from "@prq/contract";
 import type { Db } from "./db.ts";
 import { record } from "./events.ts";
 import { deposit, type Row, readTeam, select } from "./handlers.ts";
-import { cancel, follow, later, runDue } from "./scheduler.ts";
+import { type Consumer, cancel, later } from "./scheduler.ts";
 
 type Team = Output<"team">;
 type Reason = "landed" | "raised" | "returned";
@@ -44,7 +44,7 @@ export function reviewersOf(team: Team, category: string | null) {
 }
 
 async function plan(db: Db, event: StreamEvent, now: Date) {
-  if (event.kind === "team" || event.kind === "notify") return;
+  if (event.kind === "team" || event.kind === "notify" || event.kind === "settings") return;
   const d = event.deposit;
   const key = (person: string) => `notify:${d.id}:${person}`;
   if (event.by) await cancel(db, key(event.by));
@@ -89,7 +89,8 @@ async function deliver(db: Db, planned: Planned) {
     await record(db, { kind: "notify", team: null, person: planned.person, deposit: d, reason: planned.reason });
 }
 
-export async function notifications(db: Db, now = new Date()) {
-  await follow(db, "notify", (event) => plan(db, event, now));
-  await runDue(db, { notify: (data) => deliver(db, data as Planned) }, now);
-}
+export const notifier = (db: Db): Consumer => ({
+  cursor: "notify",
+  events: (event, now) => plan(db, event, now),
+  jobs: { notify: (data) => deliver(db, data as Planned) },
+});

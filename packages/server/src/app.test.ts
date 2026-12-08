@@ -1,14 +1,20 @@
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eventStream, type Input, type Name, type Output, operations, request, type StreamEvent } from "@prq/contract";
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { z } from "zod";
 import { createApp, createSession } from "./app.ts";
 import { type Db, openDb } from "./db.ts";
 import { visible } from "./events.ts";
 import { fakeGitHub } from "./fake-github.ts";
-import { notifications, quietUntil } from "./notify.ts";
+import echo from "./fake-plugin/index.ts";
+import { notifier, quietUntil } from "./notify.ts";
+import { consumers, definePlugin, loadPlugin, type Plugins, startPlugins } from "./plugins.ts";
 import { poll } from "./poll.ts";
+import { run } from "./scheduler.ts";
+import { secretKey, vault } from "./vault.ts";
 
 let fake: Awaited<ReturnType<typeof fakeGitHub>>;
 beforeAll(async () => {
@@ -405,6 +411,7 @@ describe("event stream", () => {
 });
 
 describe("notifications", () => {
+  const notifications = (database: Db, now: Date) => run(database, [notifier(database)], now);
   const at = (time: string, day = "2026-12-08") => new Date(`${day}T${time}:00Z`);
   const morning = at("08:00", "2026-12-09");
   const notified = async () =>
@@ -507,5 +514,158 @@ describe("notifications", () => {
       "2026-12-08T21:00:00.000Z",
     );
     expect(until({ ...team, quietStart: "08:00", quietEnd: "08:00" }, "2026-12-08T20:00:00Z")).toBeNull();
+  });
+});
+
+describe("plugins", () => {
+  const everything = () => visible(db, "ana", 0, Number.MAX_SAFE_INTEGER);
+  const key = randomBytes(32);
+  let plugins: Plugins;
+  const tick = () => run(db, consumers(db, plugins), new Date());
+  const settings = (changes: Record<string, unknown>) =>
+    as("ana")("updateTeamSettings", { team: "web", plugin: "echo", settings: changes });
+
+  beforeEach(async () => {
+    plugins = await startPlugins(db, [echo], key);
+    app = createApp(db, fake.github, undefined, plugins);
+    await as("ana")("createTeam", { name: "web" });
+  });
+
+  test("loads a plugin by its path, from the folder the server runs in", async () => {
+    const path = "packages/server/src/fake-plugin/index.ts";
+    expect((await loadPlugin(path)).name).toBe("echo");
+    expect((await loadPlugin(`./${path}`)).name).toBe("echo");
+    await expect(loadPlugin("no-such-plugin")).rejects.toThrow("Can't find the plugin no-such-plugin.");
+  });
+
+  test("lists each plugin with the JSON schema of its settings, with secrets marked", async () => {
+    expect((await as("ana")("plugins", {})).body).toMatchObject([
+      {
+        name: "echo",
+        title: "Echo",
+        team: { properties: { token: { type: "string", secret: true }, priorities: { default: [0, 1, 2] } } },
+        person: { properties: { handle: { description: "Your handle there" } } },
+      },
+    ]);
+  });
+
+  test("a member changes a team's settings, and prq never sends a secret back", async () => {
+    const changed = await settings({ channel: "#web", token: "xoxb-secret" });
+    expect(changed.body).toEqual({
+      plugin: "echo",
+      values: { channel: "#web", priorities: [0, 1, 2] },
+      secrets: ["token"],
+    });
+    expect((await as("ana")("teamSettings", { team: "web", plugin: "echo" })).body).toEqual(changed.body);
+    const unset = await settings({ token: null, priorities: [0] });
+    expect(unset.body).toEqual({ plugin: "echo", values: { channel: "#web", priorities: [0] }, secrets: [] });
+    expect((await everything()).filter((event) => event.kind === "settings")).toMatchObject([
+      { team: "web", person: null, by: "ana", secrets: ["token"] },
+      { team: "web", person: null, by: "ana", secrets: [] },
+    ]);
+    expect(JSON.stringify(await everything())).not.toContain("xoxb-secret");
+  });
+
+  test("refuses someone outside the team, a plugin or setting that doesn't exist, and a bad value", async () => {
+    expect((await as("bo")("teamSettings", { team: "web", plugin: "echo" })).status).toBe(403);
+    expect(await as("ana")("teamSettings", { team: "web", plugin: "nope" })).toEqual({
+      status: 404,
+      body: { error: "There's no plugin named nope" },
+    });
+    expect(await settings({ colour: "red" })).toEqual({
+      status: 400,
+      body: { error: "echo has no setting named colour" },
+    });
+    expect((await settings({ priorities: [7] })).status).toBe(400);
+  });
+
+  test("each person sets their own settings, once for all their teams", async () => {
+    await as("bo")("updateMySettings", { plugin: "echo", settings: { handle: "@bo" } });
+    expect((await as("bo")("mySettings", { plugin: "echo" })).body.values).toEqual({ handle: "@bo" });
+    expect((await as("ana")("mySettings", { plugin: "echo" })).body.values).toEqual({});
+    expect((await visible(db, "ana", 0, Number.MAX_SAFE_INTEGER)).some((e) => e.kind === "settings")).toBe(false);
+  });
+
+  test("a plugin reads each event once, keeps its own table, and runs its jobs with the team's settings", async () => {
+    await settings({ channel: "#web", token: "xoxb-secret" });
+    await as("ana")("deposit", { url: pr(1), team: "web" });
+    await as("ana")("deposit", { url: pr(2) });
+    await tick();
+    await tick();
+    const posts = await db.query("select deposit, team, channel, token_set from echo_posts");
+    expect(posts.rows).toEqual([{ deposit: 1, team: "web", channel: "#web", token_set: true }]);
+  });
+
+  test("a job waits while its plugin isn't loaded", async () => {
+    await as("ana")("deposit", { url: pr(1), team: "web" });
+    const reading = await startPlugins(db, [{ ...echo, jobs: {} }], key);
+    await run(db, [...consumers(db, reading), notifier(db)], new Date());
+    expect((await db.query("select key from jobs")).rows).toEqual([{ key: "echo:post:1" }]);
+    await tick();
+    expect((await db.query("select deposit from echo_posts")).rows).toEqual([{ deposit: 1 }]);
+  });
+
+  test("a plugin starts at the latest event, so it skips what came before it", async () => {
+    await db.query("delete from cursors where name = 'plugin:echo'");
+    await as("ana")("deposit", { url: pr(1), team: "web" });
+    await startPlugins(db, [echo], key);
+    await tick();
+    expect((await db.query("select * from echo_posts")).rows).toEqual([]);
+  });
+
+  test("a plugin that fails doesn't stop the notifier, and refuses a second plugin with its name", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const broken = definePlugin({
+      name: "broken",
+      title: "Broken",
+      events: async () => {
+        throw new Error("broken");
+      },
+    });
+    const loaded = await startPlugins(db, [broken]);
+    await as("ana")("addMember", { team: "web", login: "bo" });
+    await as("ana")("deposit", { url: pr(1, "cy"), team: "web", priority: 0 });
+    await run(db, [...consumers(db, loaded), notifier(db)], new Date());
+    quiet.mockRestore();
+    expect((await visible(db, "bo", 0, Number.MAX_SAFE_INTEGER)).some((e) => e.kind === "notify")).toBe(true);
+    await expect(startPlugins(db, [echo, echo], key)).rejects.toThrow(/its own name/);
+    const strict = definePlugin({ name: "strict", title: "Strict", team: z.object({ channel: z.string() }) });
+    await expect(startPlugins(db, [strict])).rejects.toThrow(/needs a default, or to be optional/);
+    await expect(startPlugins(db, [echo])).rejects.toThrow("prq needs a secret key to keep the echo plugin's secrets");
+  });
+
+  test("keeps each secret encrypted in the database, where only its key opens it", async () => {
+    await settings({ channel: "#web", token: "xoxb-secret" });
+    const [row] = (await db.query<{ data: { token: string } }>("select data from team_settings")).rows;
+    expect(row?.data.token).toMatch(/^prq1:/);
+    expect(JSON.stringify(row)).not.toContain("xoxb-secret");
+    await as("ana")("deposit", { url: pr(1), team: "web" });
+    await tick();
+    expect((await db.query("select token_set from echo_posts")).rows).toEqual([{ token_set: true }]);
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    app = createApp(db, fake.github, undefined, await startPlugins(db, [echo], randomBytes(32)));
+    expect((await as("ana")("teamSettings", { team: "web", plugin: "echo" })).body.secrets).toEqual([]);
+    expect(quiet).toHaveBeenCalledWith(expect.stringMatching(/can't read the echo plugin's token for web/));
+    quiet.mockRestore();
+  });
+
+  test("seals each value differently, and opens only what its own key sealed", () => {
+    const sealed = vault(key);
+    expect(sealed.seal("xoxb-secret")).not.toBe(sealed.seal("xoxb-secret"));
+    expect(sealed.open(sealed.seal("xoxb-secret"))).toBe("xoxb-secret");
+    expect(vault(randomBytes(32)).open(sealed.seal("xoxb-secret"))).toBeUndefined();
+    expect(sealed.open("xoxb-secret")).toBeUndefined();
+  });
+
+  test("makes a secret key file once, readable only by its owner, and reads it after", async () => {
+    const file = join(await mkdtemp(join(tmpdir(), "prq-key-")), "prq", "secret-key");
+    await expect(secretKey(file, { create: false })).rejects.toThrow(`There's no secret key at ${file}`);
+    const made = await secretKey(file, { create: true });
+    expect(made.made).toBe(true);
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    expect(await secretKey(file, { create: true })).toEqual({ key: made.key, made: false });
+    await writeFile(file, "short");
+    await expect(secretKey(file, { create: false })).rejects.toThrow("doesn't hold a prq secret key");
+    expect(await readFile(file, "utf8")).toBe("short");
   });
 });

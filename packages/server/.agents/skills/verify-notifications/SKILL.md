@@ -17,7 +17,7 @@ Notifications are proven when, on a live server, each person who should hear abo
 
 ## 1. Run the checks
 
-Run `pnpm check`. The `notifications` tests in `packages/server/src/app.test.ts` pass a clock to `notifications(db, now)`, so they cover quiet hours without waiting. Add a test there for each rule the change adds or changes.
+Run `pnpm check`. The `notifications` tests in `packages/server/src/app.test.ts` pass a clock to `run(db, [notifier(db)], now)`, so they cover quiet hours without waiting. Add a test there for each rule the change adds or changes.
 
 **Done when:** `pnpm check` passes on the commit you're verifying.
 

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdtemp } from "node:fs/promises";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -8,6 +9,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { serve } from "@prq/server";
 import { fakeGitHub } from "@prq/server/fake-github";
+import echo from "@prq/server/fake-plugin";
 import { afterAll, beforeAll, expect, test } from "vitest";
 
 const main = new URL("./main.ts", import.meta.url).pathname;
@@ -24,7 +26,13 @@ const prq = (...args: string[]) =>
 beforeAll(async () => {
   fake = await fakeGitHub();
   const home = await mkdtemp(join(tmpdir(), "prq-"));
-  const served = await serve({ port: 0, host: "127.0.0.1", github: fake.github });
+  const served = await serve({
+    port: 0,
+    host: "127.0.0.1",
+    github: fake.github,
+    plugins: [echo],
+    secretKey: randomBytes(32),
+  });
   server = served.server;
   env = { PATH: process.env.PATH ?? "", PRQ_HOME: home, PRQ_URL: served.url };
   const login = await prq("login");
@@ -47,6 +55,14 @@ test("the CLI takes a list as values split by commas", async () => {
   await prq("create-team", "--name", "lists");
   const changed = await prq("update-team", "--team", "lists", "--notify", "0,1", "--skip-quiet-hours", "");
   expect(JSON.parse(changed.stdout)).toMatchObject({ notify: [0, 1], skipQuietHours: [] });
+});
+
+test("the CLI takes a JSON flag as JSON", async () => {
+  await prq("create-team", "--name", "json");
+  const args = ["update-team-settings", "--team", "json", "--plugin", "echo", "--settings"];
+  expect(JSON.parse((await prq(...args, '{"channel":"#json"}')).stdout).values).toMatchObject({ channel: "#json" });
+  const broken = await prq(...args, "channel=#json");
+  expect(broken).toMatchObject({ code: 2, stderr: expect.stringMatching(/--settings takes JSON/) });
 });
 
 test("the CLI reports the server's error and exits 1", async () => {
