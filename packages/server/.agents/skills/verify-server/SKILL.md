@@ -68,7 +68,7 @@ curl -sN -H "authorization: Bearer $(cat .scratch/dev/ana/token)" "$(cat .scratc
 
 The dev server's fake GitHub can't merge or review a PR while it runs, so the tests cover the poller's `left` and `returned` events.
 
-**Done when:** ana's file has an event for each change she can see, and bo's file has only the events for the team after he joined it, and none for ana's personal inbox.
+**Done when:** ana's file has an event for each change she can see, and bo's file has only the events for the team after he joined it, his own `notify` events, and none for ana's personal inbox.
 
 ## 5. Restart, when the change touches startup or the database
 

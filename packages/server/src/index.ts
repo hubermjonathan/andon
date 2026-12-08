@@ -5,8 +5,11 @@ import { fileURLToPath } from "node:url";
 import { serve as listen } from "@hono/node-server";
 import { createApp } from "./app.ts";
 import { openDb } from "./db.ts";
+import { waker } from "./events.ts";
 import type { GitHub } from "./github.ts";
+import { notifications } from "./notify.ts";
 import { poll } from "./poll.ts";
+import { serial } from "./scheduler.ts";
 
 export { connect, github, loadApp } from "./github.ts";
 
@@ -19,6 +22,7 @@ type ServeOptions = {
 };
 
 const every = 2 * 60 * 1000;
+const minute = 60 * 1000;
 const web = fileURLToPath(new URL("../../web/dist/", import.meta.url));
 
 export async function serve(options: ServeOptions) {
@@ -34,8 +38,16 @@ export async function serve(options: ServeOptions) {
     await poll(db, options.github).catch((error: unknown) => console.error("prq: polling GitHub failed:", error));
     if (server.listening) timer = setTimeout(loop, every);
   };
-  server.on("close", () => clearTimeout(timer));
+  const tick = serial(() => notifications(db));
+  const clock = setInterval(tick, minute);
+  waker(db).addEventListener("recorded", tick);
+  server.on("close", () => {
+    clearTimeout(timer);
+    clearInterval(clock);
+    waker(db).removeEventListener("recorded", tick);
+  });
   void loop();
+  void tick();
   const { port } = server.address() as AddressInfo;
   return { server, url: `http://${options.host}:${port}` };
 }

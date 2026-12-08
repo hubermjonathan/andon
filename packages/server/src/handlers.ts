@@ -58,33 +58,35 @@ const duplicate = (error: unknown) => (error as { code?: string }).code === "235
 export const inboxOf = (row: { person: string | null; team: string | null }) =>
   row.person === null ? { team: row.team, person: null } : { team: null, person: row.person };
 
+export async function readTeam(db: Db, name: string): Promise<Output<"team">> {
+  const row = (await db.query<TeamRow>("select * from teams where name = $1", [name])).rows[0];
+  if (!row) throw new Failure(404, `There's no team named ${name}`);
+  const members = await db.query<{ login: string }>("select login from memberships where team = $1 order by login", [
+    name,
+  ]);
+  const categories = await db.query<{ name: string; reviewers: string[] }>(
+    "select name, reviewers from categories where team = $1 order by name",
+    [name],
+  );
+  return {
+    name,
+    members: members.rows.map((r) => r.login),
+    categories: categories.rows,
+    reviewers: row.reviewers,
+    timeZone: row.time_zone,
+    quietStart: row.quiet_start,
+    quietEnd: row.quiet_end,
+    notify: row.notify,
+    skipQuietHours: row.skip_quiet_hours,
+  };
+}
+
 export function handlers(db: Db, github: GitHub): Handlers {
   async function read(id: number | string) {
     return deposit((await db.query<Row>(`${select} where d.id = $1`, [id])).rows[0] as Row);
   }
 
-  async function team(name: string): Promise<Output<"team">> {
-    const row = (await db.query<TeamRow>("select * from teams where name = $1", [name])).rows[0];
-    if (!row) throw new Failure(404, `There's no team named ${name}`);
-    const members = await db.query<{ login: string }>("select login from memberships where team = $1 order by login", [
-      name,
-    ]);
-    const categories = await db.query<{ name: string; reviewers: string[] }>(
-      "select name, reviewers from categories where team = $1 order by name",
-      [name],
-    );
-    return {
-      name,
-      members: members.rows.map((r) => r.login),
-      categories: categories.rows,
-      reviewers: row.reviewers,
-      timeZone: row.time_zone,
-      quietStart: row.quiet_start,
-      quietEnd: row.quiet_end,
-      notify: row.notify,
-      skipQuietHours: row.skip_quiet_hours,
-    };
-  }
+  const team = (name: string) => readTeam(db, name);
 
   async function changed(name: string) {
     const info = await team(name);
@@ -222,7 +224,7 @@ export function handlers(db: Db, github: GitHub): Handlers {
           ],
         );
         const created = await read((row.rows[0] as { id: string }).id);
-        await record(db, { kind: "deposited", ...inboxOf(created), deposit: created });
+        await record(db, { kind: "deposited", ...inboxOf(created), by: caller, deposit: created });
         return created;
       } catch (error) {
         if (duplicate(error)) throw new Failure(409, "That PR is already in that inbox");
@@ -249,7 +251,7 @@ export function handlers(db: Db, github: GitHub): Handlers {
         [input.id, input.note ?? null, input.priority ?? null, input.category ?? null],
       );
       const updated = await read(input.id);
-      await record(db, { kind: "updated", ...inboxOf(row), deposit: updated, before: deposit(row) });
+      await record(db, { kind: "updated", ...inboxOf(row), by: caller, deposit: updated, before: deposit(row) });
       return updated;
     },
 
@@ -266,7 +268,7 @@ export function handlers(db: Db, github: GitHub): Handlers {
           target,
         ]);
         const moved = await read(input.id);
-        await record(db, { kind: "moved", team: target, person: caller, deposit: moved });
+        await record(db, { kind: "moved", team: target, person: caller, by: caller, deposit: moved });
         return moved;
       } catch (error) {
         if (duplicate(error)) throw new Failure(409, `That PR is already in ${target}'s inbox`);

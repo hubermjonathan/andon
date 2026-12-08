@@ -12,7 +12,8 @@ export async function poll(db: Db, github: GitHub) {
       const leaving = await rows();
       await db.query("delete from deposits where url = $1", [url]);
       const reason = pull.state === "MERGED" ? "merged" : "closed";
-      for (const row of leaving) await record(db, { kind: "left", ...inboxOf(row), deposit: deposit(row), reason });
+      for (const row of leaving)
+        await record(db, { kind: "left", ...inboxOf(row), by: null, deposit: deposit(row), reason });
       continue;
     }
     const author = pull.author?.login.toLowerCase() ?? null;
@@ -41,10 +42,10 @@ async function giveBack(db: Db, row: Row, author: string | null) {
   const taken = await db.query("select 1 from deposits where person = $1 and url = $2", [person, row.url]);
   if (taken.rows[0]) {
     await db.query("delete from deposits where id = $1", [row.id]);
-    await record(db, { kind: "left", ...inboxOf(row), deposit: deposit(row), reason: "reviewed" });
+    await record(db, { kind: "left", ...inboxOf(row), by: null, deposit: deposit(row), reason: "reviewed" });
     return;
   }
   await db.query("update deposits set person = $2, deposited_at = now() where id = $1", [row.id, person]);
   const returned = (await db.query<Row>(`${select} where d.id = $1`, [row.id])).rows[0] as Row;
-  await record(db, { kind: "returned", team: row.team, person, deposit: deposit(returned) });
+  await record(db, { kind: "returned", team: row.team, person, by: null, deposit: deposit(returned) });
 }

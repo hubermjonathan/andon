@@ -33,15 +33,19 @@ export async function visible(db: Db, caller: string, after: number, upTo: numbe
      and (person = $3 or team in (select team from memberships where login = $3)) order by id`,
     [after, upTo, caller],
   );
-  return rows.rows.map(
-    (row) =>
-      ({
-        id: Number(row.id),
-        at: row.at.toISOString(),
-        kind: row.kind,
-        team: row.team,
-        person: row.person,
-        ...row.data,
-      }) as StreamEvent,
-  );
+  return rows.rows.map(read);
+}
+
+export const read = (row: Row) =>
+  ({
+    id: Number(row.id),
+    at: row.at.toISOString(),
+    kind: row.kind,
+    team: row.team,
+    person: row.person,
+    ...row.data,
+  }) as StreamEvent;
+
+export async function after(db: Db, id: number) {
+  return (await db.query<Row>("select * from events where id > $1 order by id", [id])).rows.map(read);
 }
