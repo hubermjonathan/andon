@@ -1,27 +1,23 @@
-# prq
+# Andon
 
-A PR inbox for teams and their agents.
+Where you go for anything your coding agents need from you.
 
-Teams drown in PRs, and "ready for review" means something different to every author. With prq, people and agents deposit a PR when they judge it ready, into a personal inbox or a team's inbox, with a priority and a category. prq then nudges the team to review what matters first.
+The name comes from the andon cord on a factory line: a worker pulls it when they need help. In the first version, an agent adds a pull request it wants you to check. You check it and send it on. The PR comes back when a person reviews it, and it leaves when it merges or closes.
 
-prq is early. The inbox core works from the web UI, the CLI, and MCP, you sign in with GitHub, and prq follows each deposited PR on GitHub. Notifications and the desktop app come next, as `docs/plan.md` lays out.
+Andon is a SwiftUI app for one person, on macOS, iOS, and iPadOS, synced through your iCloud account. It's early: `docs/andon/plan.md` lays out the build, one PR at a time, and `docs/andon/design.md` holds the design.
 
-## Try it
+## Build it
 
-prq signs in and reads PRs through a GitHub App you create once. `bin/prq setup github` creates it, then lists two steps to finish on GitHub: turn on the device flow, and install the app on the accounts whose PRs prq follows.
+You need macOS 27, Xcode 27, and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```sh
-pnpm install
-pnpm build
-bin/prq setup github
-bin/prq serve --data ~/.local/share/prq &
-bin/prq login
-bin/prq create-team --name web
-bin/prq deposit --url https://github.com/owner/repo/pull/1 --team web --priority 1
-bin/prq inbox --team web
+scripts/check
+open Andon.xcodeproj
 ```
 
-The server also serves the web UI, at http://127.0.0.1:7788. `bin/prq help` lists every command, and `bin/prq mcp` serves the same operations as MCP tools over stdio.
+To build under your own Apple account, set `BUNDLE_ID_PREFIX` and `DEVELOPMENT_TEAM` in `Config.xcconfig`.
+
+The TypeScript team inbox this repo used to hold, prq, is at the `typescript` tag.
 
 ## License
 

@@ -80,7 +80,7 @@ Pushes go out through notices:
 
 ## CLI
 
-`andon` is a Swift command-line tool inside the app bundle, at `Andon.app/Contents/MacOS/andon`. The cask's `binary` stanza links it onto your `PATH`.
+`andon` is a Swift command-line tool inside the app bundle, at `Andon.app/Contents/Helpers/andon`. It can't sit beside the app's own executable in `Contents/MacOS`, because on a case-insensitive disk `andon` and `Andon` are the same file. The cask's `binary` stanza links it onto your `PATH`.
 
 | Command | What it does |
 |---|---|
