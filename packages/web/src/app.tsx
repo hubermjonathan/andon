@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Live, useCall } from "./api.ts";
 import { CreateTeam } from "./dialogs.tsx";
 import { Inbox } from "./inbox.tsx";
-import { Settings } from "./settings.tsx";
+import { MySettings, TeamSettings } from "./settings.tsx";
 import { Avatar, button, GitHubMark, Icon, Link, nav, type Route, useRoute } from "./ui.tsx";
 
 export function App() {
@@ -23,9 +23,9 @@ function Shell() {
   if (!me) return null;
   return (
     <div className="flex h-screen">
-      {route.settings && route.team ? (
-        <Settings team={route.team} section={route.settings} />
-      ) : (
+      {route.settings !== undefined && route.team && <TeamSettings team={route.team} section={route.settings} />}
+      {route.settings !== undefined && !route.team && <MySettings section={route.settings} />}
+      {route.settings === undefined && (
         <>
           <Sidebar login={me.login} teams={me.teams} route={route} />
           <Inbox key={route.team ?? ""} team={route.team} teams={me.teams} />
@@ -42,6 +42,7 @@ function Count({ team }: { team?: string }) {
 
 function Sidebar({ login, teams, route }: { login: string; teams: string[]; route: Route }) {
   const [creating, setCreating] = useState(false);
+  const personal = useCall("plugins", {}).data?.some((plugin) => plugin.person);
   return (
     <aside className="flex w-50 flex-none flex-col border-r bg-sidebar px-2 pb-2">
       <div className="flex h-11 items-center px-2 font-semibold text-sm tracking-tight">prq</div>
@@ -68,10 +69,17 @@ function Sidebar({ login, teams, route }: { login: string; teams: string[]; rout
       <div className="-mx-2 -mb-2 flex h-9 items-center gap-2 border-t px-3.5">
         <Avatar login={login} />
         {login}
+        <span className="flex-1" />
+        {personal && (
+          <Link to="/settings" className="text-muted-foreground hover:text-foreground">
+            <Icon name="gear" />
+            <span className="sr-only">Your settings</span>
+          </Link>
+        )}
         <button
           type="button"
           aria-label="Sign out"
-          className="ml-auto text-muted-foreground hover:text-foreground"
+          className="text-muted-foreground hover:text-foreground"
           onClick={async () => {
             await fetch("/auth/sign-out", { method: "POST" });
             location.assign("/");

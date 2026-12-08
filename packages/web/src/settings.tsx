@@ -2,81 +2,108 @@ import type { Input, Output } from "@prq/contract";
 import { type ReactNode, useState } from "react";
 import { call, useCall } from "./api.ts";
 import { ReviewersDialog } from "./dialogs.tsx";
-import { Avatar, Button, field, Icon, Link, nav, PriorityToggles } from "./ui.tsx";
+import { PluginSettings } from "./plugins.tsx";
+import { Avatar, Button, field, Icon, type IconName, Label, Link, nav, PriorityToggles, Row, Section } from "./ui.tsx";
 
 type Team = Output<"team">;
+type Page = { key: string; title: string; icon: IconName };
+type Group = { title: string; pages: Page[] };
 
-const sections = [
+const sections: Page[] = [
   { key: "members", title: "Members", icon: "users" },
   { key: "categories", title: "Categories", icon: "tag" },
   { key: "notifications", title: "Notifications", icon: "clock" },
-] as const;
+];
 
-export function Settings({ team, section }: { team: string; section: string }) {
-  const info = useCall("team", { team });
-  const current = sections.find(({ key }) => key === section) ?? sections[0];
+const pluginPages = (plugins: Output<"plugins">, scope: "team" | "person"): Page[] =>
+  plugins.filter((plugin) => plugin[scope]).map(({ name, title }) => ({ key: `plugins/${name}`, title, icon: "plug" }));
+
+function Layout({
+  back,
+  base,
+  groups,
+  current,
+  children,
+}: {
+  back: { to: string; title: string };
+  base: string;
+  groups: Group[];
+  current?: Page;
+  children: ReactNode;
+}) {
   return (
     <>
       <aside className="flex w-50 flex-none flex-col border-r bg-sidebar px-2 pb-2">
         <div className="h-3" />
-        <Link to={`/teams/${team}`} className={`${nav(false)} text-muted-foreground`}>
+        <Link to={back.to} className={`${nav(false)} text-muted-foreground`}>
           <Icon name="left" />
-          Back to {team}
+          Back to {back.title}
         </Link>
-        <div className="px-2 pt-3 pb-1 font-medium text-muted-foreground text-xs">{team} settings</div>
-        {sections.map(({ key, title, icon }) => (
-          <Link key={key} to={`/teams/${team}/settings/${key}`} className={nav(key === current.key)}>
-            <Icon name={icon} className="size-3.5 text-muted-foreground" />
-            {title}
-          </Link>
-        ))}
+        {groups
+          .filter(({ pages }) => pages.length)
+          .map(({ title, pages }) => (
+            <div key={title} className="flex flex-col">
+              <div className="px-2 pt-3 pb-1 font-medium text-muted-foreground text-xs">{title}</div>
+              {pages.map(({ key, title, icon }) => (
+                <Link key={key} to={`${base}/${key}`} className={nav(key === current?.key)}>
+                  <Icon name={icon} className="size-3.5 text-muted-foreground" />
+                  {title}
+                </Link>
+              ))}
+            </div>
+          ))}
       </aside>
       <main className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-12 flex-none items-center border-b px-4">
-          <h1 className="font-medium text-sm">{current.title}</h1>
+          <h1 className="font-medium text-sm">{current?.title}</h1>
         </header>
-        <div className="flex-1 overflow-y-auto px-6 pt-5 pb-6">
-          {info.error && <p className="text-destructive">{info.error.message}</p>}
-          {info.data && current.key === "members" && <Members info={info.data} />}
-          {info.data && current.key === "categories" && <Categories info={info.data} />}
-          {info.data && current.key === "notifications" && <Notifications info={info.data} />}
-        </div>
+        <div className="flex-1 overflow-y-auto px-6 pt-5 pb-6">{children}</div>
       </main>
     </>
   );
 }
 
-function Section({
-  title,
-  description,
-  error,
-  children,
-}: {
-  title: string;
-  description: string;
-  error?: string;
-  children: ReactNode;
-}) {
+export function TeamSettings({ team, section }: { team: string; section: string }) {
+  const info = useCall("team", { team });
+  const plugins = useCall("plugins", {}).data;
+  const groups = [
+    { title: `${team} settings`, pages: sections },
+    { title: "Plugins", pages: pluginPages(plugins ?? [], "team") },
+  ];
+  const pages = groups.flatMap(({ pages }) => pages);
+  const current = pages.find(({ key }) => key === section) ?? (plugins && pages[0]);
+  const plugin = plugins?.find(({ name }) => `plugins/${name}` === current?.key);
   return (
-    <section className="max-w-170">
-      <h2 className="mb-0.5 font-semibold text-sm">{title}</h2>
-      <p className="mb-2.5 text-muted-foreground text-xs">{description}</p>
-      <div className="divide-y overflow-hidden rounded-xl border bg-card">{children}</div>
-      {error && <p className="mt-2 text-destructive text-xs">{error}</p>}
-    </section>
+    <Layout
+      back={{ to: `/teams/${team}`, title: team }}
+      base={`/teams/${team}/settings`}
+      groups={groups}
+      current={current}
+    >
+      {info.error && <p className="text-destructive">{info.error.message}</p>}
+      {info.data && current?.key === "members" && <Members info={info.data} />}
+      {info.data && current?.key === "categories" && <Categories info={info.data} />}
+      {info.data && current?.key === "notifications" && <Notifications info={info.data} />}
+      {info.data && plugin?.team && <PluginSettings key={plugin.name} team={team} plugin={plugin} />}
+    </Layout>
   );
 }
 
-function Row({ children }: { children: ReactNode }) {
-  return <div className="flex min-h-12 items-center gap-3 px-3.5 py-2.5">{children}</div>;
-}
-
-function Label({ title, hint }: { title: string; hint?: string }) {
+export function MySettings({ section }: { section: string }) {
+  const plugins = useCall("plugins", {}).data;
+  const pages = pluginPages(plugins ?? [], "person");
+  const current = pages.find(({ key }) => key === section) ?? pages[0];
+  const plugin = plugins?.find(({ name }) => `plugins/${name}` === current?.key);
   return (
-    <div className="min-w-0 flex-1">
-      <div>{title}</div>
-      {hint && <div className="text-muted-foreground text-xs">{hint}</div>}
-    </div>
+    <Layout
+      back={{ to: "/", title: "My inbox" }}
+      base="/settings"
+      groups={[{ title: "Your settings", pages }]}
+      current={current}
+    >
+      {plugins && !plugin && <p className="text-muted-foreground">No plugin has settings for you.</p>}
+      {plugin?.person && <PluginSettings key={plugin.name} plugin={plugin} />}
+    </Layout>
   );
 }
 

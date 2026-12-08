@@ -26,9 +26,12 @@ const paths = {
   ],
   clock: ["M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z", "M12 6v6l4 2"],
   out: ["M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4", "m16 17 5-5-5-5", "M21 12H9"],
+  plug: ["M12 22v-5", "M9 8V2", "M15 8V2", "M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"],
 };
 
-export function Icon({ name, className = "size-3.5" }: { name: keyof typeof paths; className?: string }) {
+export type IconName = keyof typeof paths;
+
+export function Icon({ name, className = "size-3.5" }: { name: IconName; className?: string }) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -106,8 +109,8 @@ export function PriorityBadge({ priority }: { priority: number | null }) {
 
 const group = "inline-flex w-max gap-0.5 rounded-lg border bg-background p-0.5";
 
-const segment = (on: boolean, priority: number | null) =>
-  `h-6 rounded-md px-2 font-medium text-xs ${on ? `bg-popover text-foreground shadow-xs ring-1 ring-border ${color(priority)}` : "text-muted-foreground hover:text-foreground"}`;
+const segment = (on: boolean, tint = "") =>
+  `h-6 rounded-md px-2 font-medium text-xs ${on ? `bg-popover text-foreground shadow-xs ring-1 ring-border ${tint}` : "text-muted-foreground hover:text-foreground"}`;
 
 export function PriorityPicker({
   value,
@@ -122,7 +125,7 @@ export function PriorityPicker({
       key={label}
       aria-pressed={value === priority}
       onClick={() => onChange(priority ?? undefined)}
-      className={segment(value === priority, priority)}
+      className={segment(value === priority, color(priority))}
     >
       {label}
     </button>
@@ -135,34 +138,76 @@ export function PriorityPicker({
   );
 }
 
-export function PriorityToggles({
+type TogglesProps<T> = {
+  label: string;
+  options: T[];
+  value: T[];
+  onChange: (value: T[]) => void;
+};
+
+export function Toggles<T>({
   label,
   options,
   value,
   onChange,
-}: {
-  label: string;
-  options: number[];
-  value: number[];
-  onChange: (priorities: number[]) => void;
-}) {
+  name = String,
+  tint,
+}: TogglesProps<T> & { name?: (option: T) => string; tint?: (option: T) => string }) {
   return (
     <fieldset aria-label={label} className={group}>
-      {options.map((priority) => {
-        const on = value.includes(priority);
+      {options.map((option) => {
+        const on = value.includes(option);
         return (
           <button
             type="button"
-            key={priority}
+            key={String(option)}
             aria-pressed={on}
-            onClick={() => onChange(on ? value.filter((p) => p !== priority) : [...value, priority].sort())}
-            className={segment(on, priority)}
+            onClick={() => onChange(options.filter((other) => (other === option ? !on : value.includes(other))))}
+            className={segment(on, tint?.(option))}
           >
-            P{priority}
+            {name(option)}
           </button>
         );
       })}
     </fieldset>
+  );
+}
+
+export const PriorityToggles = (props: TogglesProps<number>) => (
+  <Toggles {...props} name={(priority) => `P${priority}`} tint={color} />
+);
+
+export function Section({
+  title,
+  description,
+  error,
+  children,
+}: {
+  title: string;
+  description: string;
+  error?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="max-w-170">
+      <h2 className="mb-0.5 font-semibold text-sm">{title}</h2>
+      <p className="mb-2.5 text-muted-foreground text-xs">{description}</p>
+      <div className="divide-y overflow-hidden rounded-xl border bg-card">{children}</div>
+      {error && <p className="mt-2 text-destructive text-xs">{error}</p>}
+    </section>
+  );
+}
+
+export function Row({ children }: { children: ReactNode }) {
+  return <div className="flex min-h-12 items-center gap-3 px-3.5 py-2.5">{children}</div>;
+}
+
+export function Label({ title, hint }: { title: string; hint?: string }) {
+  return (
+    <div className="min-w-0 flex-1">
+      <div>{title}</div>
+      {hint && <div className="text-muted-foreground text-xs">{hint}</div>}
+    </div>
   );
 }
 
@@ -176,9 +221,11 @@ export function age(iso: string) {
 export type Route = { team?: string; settings?: string };
 
 const parse = (path: string): Route => {
-  const [, teams, team, settings, section] = path.split("/");
+  const parts = path.split("/").filter(Boolean);
+  if (parts[0] === "settings") return { settings: parts.slice(1).join("/") };
+  const [teams, team, settings, ...section] = parts;
   if (teams !== "teams" || !team) return {};
-  return settings === "settings" ? { team, settings: section || "members" } : { team };
+  return settings === "settings" ? { team, settings: section.join("/") } : { team };
 };
 
 export function navigate(path: string) {
