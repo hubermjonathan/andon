@@ -10,6 +10,7 @@ import type { Db } from "./db.ts";
 import { latest, visible, waker } from "./events.ts";
 import type { GitHub } from "./github.ts";
 import { handlers } from "./handlers.ts";
+import type { Plugin } from "./plugins.ts";
 
 type Status = 400 | 403 | 404 | 409 | 502;
 
@@ -51,7 +52,7 @@ const types: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 
-export function createApp(db: Db, github: GitHub, web?: string) {
+export function createApp(db: Db, github: GitHub, web?: string, plugins: Plugin[] = []) {
   const app = new Hono<{ Variables: { caller: string } }>();
   app.onError((error, c) => {
     if (error instanceof Failure) return c.json({ error: error.message }, error.status);
@@ -131,7 +132,7 @@ export function createApp(db: Db, github: GitHub, web?: string) {
       waker(db).removeEventListener("recorded", send);
     });
   });
-  const handle = handlers(db, github) as Record<string, (input: unknown, caller: string) => Promise<unknown>>;
+  const handle = handlers(db, github, plugins) as Record<string, (input: unknown, caller: string) => Promise<unknown>>;
   for (const [name, operation] of Object.entries(operations) as [Name, Operation][]) {
     app.on(operation.method, operation.path, async (c) => {
       const body = operation.method === "GET" ? c.req.query() : await c.req.json().catch(() => ({}));

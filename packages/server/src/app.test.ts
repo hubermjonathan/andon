@@ -2,13 +2,17 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eventStream, type Input, type Name, type Output, operations, request, type StreamEvent } from "@prq/contract";
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { z } from "zod";
 import { createApp, createSession } from "./app.ts";
 import { type Db, openDb } from "./db.ts";
 import { visible } from "./events.ts";
 import { fakeGitHub } from "./fake-github.ts";
-import { notifications, quietUntil } from "./notify.ts";
+import echo from "./fake-plugin/index.ts";
+import { notifier, quietUntil } from "./notify.ts";
+import { consumer, definePlugin, startPlugins } from "./plugins.ts";
 import { poll } from "./poll.ts";
+import { run } from "./scheduler.ts";
 
 let fake: Awaited<ReturnType<typeof fakeGitHub>>;
 beforeAll(async () => {
@@ -405,6 +409,7 @@ describe("event stream", () => {
 });
 
 describe("notifications", () => {
+  const notifications = (database: Db, now: Date) => run(database, [notifier(database)], now);
   const at = (time: string, day = "2026-12-08") => new Date(`${day}T${time}:00Z`);
   const morning = at("08:00", "2026-12-09");
   const notified = async () =>
@@ -507,5 +512,104 @@ describe("notifications", () => {
       "2026-12-08T21:00:00.000Z",
     );
     expect(until({ ...team, quietStart: "08:00", quietEnd: "08:00" }, "2026-12-08T20:00:00Z")).toBeNull();
+  });
+});
+
+describe("plugins", () => {
+  const everything = () => visible(db, "ana", 0, Number.MAX_SAFE_INTEGER);
+  const tick = () => run(db, [consumer(db, echo)], new Date());
+  const settings = (changes: Record<string, unknown>) =>
+    as("ana")("updateTeamSettings", { team: "web", plugin: "echo", settings: changes });
+
+  beforeEach(async () => {
+    await startPlugins(db, [echo]);
+    app = createApp(db, fake.github, undefined, [echo]);
+    await as("ana")("createTeam", { name: "web" });
+  });
+
+  test("lists each plugin with the JSON schema of its settings, with secrets marked", async () => {
+    expect((await as("ana")("plugins", {})).body).toMatchObject([
+      {
+        name: "echo",
+        title: "Echo",
+        team: { properties: { token: { type: "string", secret: true }, priorities: { default: [0, 1, 2] } } },
+        person: { properties: { handle: { description: "Your handle there" } } },
+      },
+    ]);
+  });
+
+  test("a member changes a team's settings, and prq never sends a secret back", async () => {
+    const changed = await settings({ channel: "#web", token: "xoxb-secret" });
+    expect(changed.body).toEqual({
+      plugin: "echo",
+      values: { channel: "#web", priorities: [0, 1, 2] },
+      secrets: ["token"],
+    });
+    expect((await as("ana")("teamSettings", { team: "web", plugin: "echo" })).body).toEqual(changed.body);
+    const unset = await settings({ token: null, priorities: [0] });
+    expect(unset.body).toEqual({ plugin: "echo", values: { channel: "#web", priorities: [0] }, secrets: [] });
+    expect((await everything()).filter((event) => event.kind === "settings")).toMatchObject([
+      { team: "web", person: null, by: "ana", secrets: ["token"] },
+      { team: "web", person: null, by: "ana", secrets: [] },
+    ]);
+    expect(JSON.stringify(await everything())).not.toContain("xoxb-secret");
+  });
+
+  test("refuses someone outside the team, a plugin or setting that doesn't exist, and a bad value", async () => {
+    expect((await as("bo")("teamSettings", { team: "web", plugin: "echo" })).status).toBe(403);
+    expect(await as("ana")("teamSettings", { team: "web", plugin: "nope" })).toEqual({
+      status: 404,
+      body: { error: "There's no plugin named nope" },
+    });
+    expect(await settings({ colour: "red" })).toEqual({
+      status: 400,
+      body: { error: "echo has no setting named colour" },
+    });
+    expect((await settings({ priorities: [7] })).status).toBe(400);
+  });
+
+  test("each person sets their own settings, once for all their teams", async () => {
+    await as("bo")("updateMySettings", { plugin: "echo", settings: { handle: "@bo" } });
+    expect((await as("bo")("mySettings", { plugin: "echo" })).body.values).toEqual({ handle: "@bo" });
+    expect((await as("ana")("mySettings", { plugin: "echo" })).body.values).toEqual({});
+    expect((await visible(db, "ana", 0, Number.MAX_SAFE_INTEGER)).some((e) => e.kind === "settings")).toBe(false);
+  });
+
+  test("a plugin reads each event once, keeps its own table, and runs its jobs with the team's settings", async () => {
+    await settings({ channel: "#web", token: "xoxb-secret" });
+    await as("ana")("deposit", { url: pr(1), team: "web" });
+    await as("ana")("deposit", { url: pr(2) });
+    await tick();
+    await tick();
+    const posts = await db.query("select deposit, team, channel, token_set from echo_posts");
+    expect(posts.rows).toEqual([{ deposit: 1, team: "web", channel: "#web", token_set: true }]);
+  });
+
+  test("a plugin starts at the latest event, so it skips what came before it", async () => {
+    await db.query("delete from cursors where name = 'plugin:echo'");
+    await as("ana")("deposit", { url: pr(1), team: "web" });
+    await startPlugins(db, [echo]);
+    await tick();
+    expect((await db.query("select * from echo_posts")).rows).toEqual([]);
+  });
+
+  test("a plugin that fails doesn't stop the notifier, and refuses a second plugin with its name", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const broken = definePlugin({
+      name: "broken",
+      title: "Broken",
+      events: async () => {
+        throw new Error("broken");
+      },
+    });
+    await startPlugins(db, [broken]);
+    await as("ana")("addMember", { team: "web", login: "bo" });
+    await as("ana")("deposit", { url: pr(1, "cy"), team: "web", priority: 0 });
+    await run(db, [consumer(db, broken), notifier(db)], new Date());
+    quiet.mockRestore();
+    expect((await visible(db, "bo", 0, Number.MAX_SAFE_INTEGER)).some((e) => e.kind === "notify")).toBe(true);
+    await expect(startPlugins(db, [echo, echo])).rejects.toThrow(/its own name/);
+    const strict = definePlugin({ name: "strict", title: "Strict", team: z.object({ channel: z.string() }) });
+    await expect(startPlugins(db, [strict])).rejects.toThrow(/needs a default, or to be optional/);
   });
 });

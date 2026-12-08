@@ -6,9 +6,14 @@ import { parseArgs } from "node:util";
 import { build, type Rolldown } from "vite";
 import { fakeGitHub } from "./fake-github.ts";
 import { serve } from "./index.ts";
+import { loadPlugin } from "./plugins.ts";
 
 const { values } = parseArgs({
-  options: { port: { type: "string", default: "0" }, dir: { type: "string", default: ".scratch/dev" } },
+  options: {
+    port: { type: "string", default: "0" },
+    dir: { type: "string", default: ".scratch/dev" },
+    plugins: { type: "string", default: "" },
+  },
 });
 const dir = resolve(values.dir);
 const urlFile = join(dir, "url");
@@ -50,6 +55,7 @@ const { url } = await serve({
   dataDir: join(dir, "data"),
   web,
   github: fake.github,
+  plugins: await Promise.all(values.plugins.split(",").filter(Boolean).map(loadPlugin)),
 });
 fake.callbackTo(`${url}/auth/github/callback`);
 

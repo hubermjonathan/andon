@@ -7,11 +7,13 @@ import { createApp } from "./app.ts";
 import { openDb } from "./db.ts";
 import { waker } from "./events.ts";
 import type { GitHub } from "./github.ts";
-import { notifications } from "./notify.ts";
+import { notifier } from "./notify.ts";
+import { consumer, type Plugin, startPlugins } from "./plugins.ts";
 import { poll } from "./poll.ts";
-import { serial } from "./scheduler.ts";
+import { run, serial } from "./scheduler.ts";
 
 export { connect, github, loadApp } from "./github.ts";
+export { type Context, definePlugin, loadPlugin, type Plugin } from "./plugins.ts";
 
 type ServeOptions = {
   port: number;
@@ -19,6 +21,7 @@ type ServeOptions = {
   dataDir?: string;
   web?: string;
   github: GitHub;
+  plugins?: Plugin[];
 };
 
 const every = 2 * 60 * 1000;
@@ -26,9 +29,11 @@ const minute = 60 * 1000;
 const web = fileURLToPath(new URL("../../web/dist/", import.meta.url));
 
 export async function serve(options: ServeOptions) {
+  const plugins = options.plugins ?? [];
   const db = await openDb(options.dataDir);
+  await startPlugins(db, plugins);
   const server = listen({
-    fetch: createApp(db, options.github, options.web ?? web).fetch,
+    fetch: createApp(db, options.github, options.web ?? web, plugins).fetch,
     port: options.port,
     hostname: options.host,
   }) as Server;
@@ -38,7 +43,8 @@ export async function serve(options: ServeOptions) {
     await poll(db, options.github).catch((error: unknown) => console.error("prq: polling GitHub failed:", error));
     if (server.listening) timer = setTimeout(loop, every);
   };
-  const tick = serial(() => notifications(db));
+  const consumers = [notifier(db), ...plugins.map((plugin) => consumer(db, plugin))];
+  const tick = serial(() => run(db, consumers, new Date()));
   const clock = setInterval(tick, minute);
   waker(db).addEventListener("recorded", tick);
   server.on("close", () => {

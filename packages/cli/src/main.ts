@@ -20,21 +20,35 @@ function flags(args: string[]) {
   return parsed;
 }
 
-const list = (field: z.ZodType | undefined) =>
-  (field instanceof z.ZodOptional ? field.unwrap() : field) instanceof z.ZodArray;
+const kind = (field: z.ZodType | undefined) => {
+  const inner = field instanceof z.ZodOptional ? field.unwrap() : field;
+  return inner instanceof z.ZodArray ? "list" : inner instanceof z.ZodRecord ? "json" : "text";
+};
+
+function json(key: string, value: string) {
+  try {
+    return JSON.parse(value);
+  } catch {
+    throw new Error(`--${kebab(key)} takes JSON, such as '{"name":"value"}'`);
+  }
+}
 
 function input(name: Name, values: Record<string, string>) {
   const shape: Record<string, z.ZodType> = operations[name].input.shape;
-  return Object.fromEntries(
-    Object.entries(values).map(([key, value]) => [key, list(shape[key]) ? value.split(",").filter(Boolean) : value]),
-  );
+  const parse = {
+    list: (_: string, value: string) => value.split(",").filter(Boolean),
+    json,
+    text: (_: string, value: string) => value,
+  };
+  return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, parse[kind(shape[key])](key, value)]));
 }
 
 function usage() {
   const lines = ["Usage: prq <command> [--flag value ...]", ""];
   for (const [name, operation] of Object.entries(operations)) {
     const options = Object.entries(operation.input.shape as Record<string, z.ZodType>).map(([key, field]) => {
-      const flag = list(field) ? `--${kebab(key)} a,b` : `--${kebab(key)}`;
+      const hint = { list: " a,b", json: " <json>", text: "" }[kind(field)];
+      const flag = `--${kebab(key)}${hint}`;
       return field.safeParse(undefined).success ? `[${flag}]` : flag;
     });
     lines.push(`  ${[kebab(name), ...options].join(" ")}`, `      ${operation.description}`);
@@ -44,8 +58,8 @@ function usage() {
     "      Sign in with GitHub, and save your token for the CLI and MCP",
     "  setup github [--url <server url>] [--public]",
     "      Create the GitHub App the prq server signs in and reads PRs with. --public lets other accounts install it.",
-    "  serve [--port 7788] [--host 127.0.0.1] [--data <dir>] [--github-app <file>]",
-    "      Run the prq server",
+    "  serve [--port 7788] [--host 127.0.0.1] [--data <dir>] [--github-app <file>] [--plugins a,b]",
+    "      Run the prq server, with the plugins named by package or path",
     "  mcp",
     "      Serve every command as an MCP tool over stdio",
   );
@@ -87,12 +101,13 @@ async function main([command, ...args]: string[]) {
   }
   if (command === "serve") {
     const options = flags(args);
-    const { connect, loadApp, serve } = await import("@prq/server");
+    const { connect, loadApp, loadPlugin, serve } = await import("@prq/server");
     const served = await serve({
       port: Number(options.port ?? 7788),
       host: options.host ?? "127.0.0.1",
       dataDir: options.data,
       github: connect(await loadApp(options.githubApp ?? appFile)),
+      plugins: await Promise.all((options.plugins ?? "").split(",").filter(Boolean).map(loadPlugin)),
     });
     return console.error(`prq is serving on ${served.url}`);
   }

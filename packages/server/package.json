@@ -4,7 +4,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./fake-github": "./src/fake-github.ts"
+    "./fake-github": "./src/fake-github.ts",
+    "./fake-plugin": "./src/fake-plugin/index.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.6.1",

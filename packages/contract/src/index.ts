@@ -76,14 +76,31 @@ const Team = z.strictObject({
   skipQuietHours: z.array(z.number().int()).describe("The priorities that notify right away, even in quiet hours"),
 });
 
+const Json = z.record(z.string(), z.unknown());
+
+const Plugin = z.strictObject({
+  name: z.string(),
+  title: z.string(),
+  team: Json.nullable().describe("The JSON schema of its settings for each team, or null when it has none"),
+  person: Json.nullable().describe("The JSON schema of its settings for each person, or null when it has none"),
+});
+
+const Settings = z.strictObject({
+  plugin: z.string(),
+  values: Json.describe("Every setting but the secret ones, with the plugin's defaults filled in"),
+  secrets: z.array(z.string()).describe("The secret settings that are set. prq never sends their values back"),
+});
+
+const changes = Json.describe("The settings to change, as JSON. A null unsets a setting");
+
 const Me = z.strictObject({ login: z.string(), teams: z.array(z.string()) });
 
-export const eventKinds = ["deposited", "updated", "moved", "returned", "left", "team", "notify"] as const;
+export const eventKinds = ["deposited", "updated", "moved", "returned", "left", "team", "notify", "settings"] as const;
 
 const DepositEvent = z.strictObject({
   id: z.number().int(),
   at: z.string(),
-  kind: z.enum(eventKinds).exclude(["team", "notify"]),
+  kind: z.enum(eventKinds).exclude(["team", "notify", "settings"]),
   team: z.string().nullable().describe("The team inbox it changed"),
   person: z.string().nullable().describe("The personal inbox it changed"),
   by: z.string().nullable().describe("Who made the change, or null when prq made it"),
@@ -113,7 +130,17 @@ const NotifyEvent = z.strictObject({
     .describe("It landed in the inbox, a member raised its priority, or a review sent it back"),
 });
 
-export const StreamEvent = z.union([DepositEvent, TeamEvent, NotifyEvent]);
+const SettingsEvent = z.strictObject({
+  id: z.number().int(),
+  at: z.string(),
+  kind: z.literal("settings"),
+  team: z.string().nullable().describe("The team whose settings changed"),
+  person: z.string().nullable().describe("The person whose settings changed"),
+  by: z.string(),
+  ...Settings.shape,
+});
+
+export const StreamEvent = z.union([DepositEvent, TeamEvent, NotifyEvent, SettingsEvent]);
 export type StreamEvent = z.infer<typeof StreamEvent>;
 export const eventStream = "/api/events";
 
@@ -231,6 +258,41 @@ export const operations = {
     description: "Move a PR from your personal inbox into the inbox of the team it's headed for",
     input: z.strictObject({ id, team: name.optional() }),
     output: Deposit,
+  },
+  plugins: {
+    method: "GET",
+    path: "/api/plugins",
+    description: "List the server's plugins, and the settings each one takes",
+    input: z.strictObject({}),
+    output: z.array(Plugin),
+  },
+  teamSettings: {
+    method: "GET",
+    path: "/api/teams/:team/plugins/:plugin",
+    description: "Show a team's settings for a plugin",
+    input: z.strictObject({ team: name, plugin: name }),
+    output: Settings,
+  },
+  updateTeamSettings: {
+    method: "PATCH",
+    path: "/api/teams/:team/plugins/:plugin",
+    description: "Change a team's settings for a plugin",
+    input: z.strictObject({ team: name, plugin: name, settings: changes }),
+    output: Settings,
+  },
+  mySettings: {
+    method: "GET",
+    path: "/api/me/plugins/:plugin",
+    description: "Show your own settings for a plugin, which apply in all your teams",
+    input: z.strictObject({ plugin: name }),
+    output: Settings,
+  },
+  updateMySettings: {
+    method: "PATCH",
+    path: "/api/me/plugins/:plugin",
+    description: "Change your own settings for a plugin, which apply in all your teams",
+    input: z.strictObject({ plugin: name, settings: changes }),
+    output: Settings,
   },
 } as const satisfies Record<string, Operation>;
 
