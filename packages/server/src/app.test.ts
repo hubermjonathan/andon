@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eventStream, type Input, type Name, type Output, operations, request, type StreamEvent } from "@prq/contract";
@@ -10,9 +11,10 @@ import { visible } from "./events.ts";
 import { fakeGitHub } from "./fake-github.ts";
 import echo from "./fake-plugin/index.ts";
 import { notifier, quietUntil } from "./notify.ts";
-import { consumer, definePlugin, loadPlugin, startPlugins } from "./plugins.ts";
+import { consumers, definePlugin, loadPlugin, type Plugins, startPlugins } from "./plugins.ts";
 import { poll } from "./poll.ts";
 import { run } from "./scheduler.ts";
+import { secretKey, vault } from "./vault.ts";
 
 let fake: Awaited<ReturnType<typeof fakeGitHub>>;
 beforeAll(async () => {
@@ -517,13 +519,15 @@ describe("notifications", () => {
 
 describe("plugins", () => {
   const everything = () => visible(db, "ana", 0, Number.MAX_SAFE_INTEGER);
-  const tick = () => run(db, [consumer(db, echo)], new Date());
+  const key = randomBytes(32);
+  let plugins: Plugins;
+  const tick = () => run(db, consumers(db, plugins), new Date());
   const settings = (changes: Record<string, unknown>) =>
     as("ana")("updateTeamSettings", { team: "web", plugin: "echo", settings: changes });
 
   beforeEach(async () => {
-    await startPlugins(db, [echo]);
-    app = createApp(db, fake.github, undefined, [echo]);
+    plugins = await startPlugins(db, [echo], key);
+    app = createApp(db, fake.github, undefined, plugins);
     await as("ana")("createTeam", { name: "web" });
   });
 
@@ -594,7 +598,8 @@ describe("plugins", () => {
 
   test("a job waits while its plugin isn't loaded", async () => {
     await as("ana")("deposit", { url: pr(1), team: "web" });
-    await run(db, [consumer(db, { ...echo, jobs: {} }), notifier(db)], new Date());
+    const reading = await startPlugins(db, [{ ...echo, jobs: {} }], key);
+    await run(db, [...consumers(db, reading), notifier(db)], new Date());
     expect((await db.query("select key from jobs")).rows).toEqual([{ key: "echo:post:1" }]);
     await tick();
     expect((await db.query("select deposit from echo_posts")).rows).toEqual([{ deposit: 1 }]);
@@ -603,7 +608,7 @@ describe("plugins", () => {
   test("a plugin starts at the latest event, so it skips what came before it", async () => {
     await db.query("delete from cursors where name = 'plugin:echo'");
     await as("ana")("deposit", { url: pr(1), team: "web" });
-    await startPlugins(db, [echo]);
+    await startPlugins(db, [echo], key);
     await tick();
     expect((await db.query("select * from echo_posts")).rows).toEqual([]);
   });
@@ -617,14 +622,50 @@ describe("plugins", () => {
         throw new Error("broken");
       },
     });
-    await startPlugins(db, [broken]);
+    const loaded = await startPlugins(db, [broken]);
     await as("ana")("addMember", { team: "web", login: "bo" });
     await as("ana")("deposit", { url: pr(1, "cy"), team: "web", priority: 0 });
-    await run(db, [consumer(db, broken), notifier(db)], new Date());
+    await run(db, [...consumers(db, loaded), notifier(db)], new Date());
     quiet.mockRestore();
     expect((await visible(db, "bo", 0, Number.MAX_SAFE_INTEGER)).some((e) => e.kind === "notify")).toBe(true);
-    await expect(startPlugins(db, [echo, echo])).rejects.toThrow(/its own name/);
+    await expect(startPlugins(db, [echo, echo], key)).rejects.toThrow(/its own name/);
     const strict = definePlugin({ name: "strict", title: "Strict", team: z.object({ channel: z.string() }) });
     await expect(startPlugins(db, [strict])).rejects.toThrow(/needs a default, or to be optional/);
+    await expect(startPlugins(db, [echo])).rejects.toThrow("prq needs a secret key to keep the echo plugin's secrets");
+  });
+
+  test("keeps each secret encrypted in the database, where only its key opens it", async () => {
+    await settings({ channel: "#web", token: "xoxb-secret" });
+    const [row] = (await db.query<{ data: { token: string } }>("select data from team_settings")).rows;
+    expect(row?.data.token).toMatch(/^prq1:/);
+    expect(JSON.stringify(row)).not.toContain("xoxb-secret");
+    await as("ana")("deposit", { url: pr(1), team: "web" });
+    await tick();
+    expect((await db.query("select token_set from echo_posts")).rows).toEqual([{ token_set: true }]);
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    app = createApp(db, fake.github, undefined, await startPlugins(db, [echo], randomBytes(32)));
+    expect((await as("ana")("teamSettings", { team: "web", plugin: "echo" })).body.secrets).toEqual([]);
+    expect(quiet).toHaveBeenCalledWith(expect.stringMatching(/can't read the echo plugin's token for web/));
+    quiet.mockRestore();
+  });
+
+  test("seals each value differently, and opens only what its own key sealed", () => {
+    const sealed = vault(key);
+    expect(sealed.seal("xoxb-secret")).not.toBe(sealed.seal("xoxb-secret"));
+    expect(sealed.open(sealed.seal("xoxb-secret"))).toBe("xoxb-secret");
+    expect(vault(randomBytes(32)).open(sealed.seal("xoxb-secret"))).toBeUndefined();
+    expect(sealed.open("xoxb-secret")).toBeUndefined();
+  });
+
+  test("makes a secret key file once, readable only by its owner, and reads it after", async () => {
+    const file = join(await mkdtemp(join(tmpdir(), "prq-key-")), "prq", "secret-key");
+    await expect(secretKey(file, { create: false })).rejects.toThrow(`There's no secret key at ${file}`);
+    const made = await secretKey(file, { create: true });
+    expect(made.made).toBe(true);
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    expect(await secretKey(file, { create: true })).toEqual({ key: made.key, made: false });
+    await writeFile(file, "short");
+    await expect(secretKey(file, { create: false })).rejects.toThrow("doesn't hold a prq secret key");
+    expect(await readFile(file, "utf8")).toBe("short");
   });
 });

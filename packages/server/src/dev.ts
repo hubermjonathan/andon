@@ -7,6 +7,7 @@ import { build, type Rolldown } from "vite";
 import { fakeGitHub } from "./fake-github.ts";
 import { serve } from "./index.ts";
 import { loadPlugin } from "./plugins.ts";
+import { secretKey } from "./vault.ts";
 
 const { values } = parseArgs({
   options: {
@@ -56,6 +57,7 @@ const { url } = await serve({
   web,
   github: fake.github,
   plugins: await Promise.all(values.plugins.split(",").filter(Boolean).map(loadPlugin)),
+  secretKey: (await secretKey(join(dir, "secret-key"), { create: true })).key,
 });
 fake.callbackTo(`${url}/auth/github/callback`);
 

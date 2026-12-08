@@ -3,7 +3,7 @@ import { Failure, type Handlers } from "./app.ts";
 import type { Db } from "./db.ts";
 import { record } from "./events.ts";
 import type { GitHub } from "./github.ts";
-import { type Plugin, pluginHandlers } from "./plugins.ts";
+import { type Plugins, pluginHandlers } from "./plugins.ts";
 
 export type Row = {
   id: string;
@@ -82,7 +82,7 @@ export async function readTeam(db: Db, name: string): Promise<Output<"team">> {
   };
 }
 
-export function handlers(db: Db, github: GitHub, plugins: Plugin[] = []): Handlers {
+export function handlers(db: Db, github: GitHub, plugins: Plugins = { list: [] }): Handlers {
   async function read(id: number | string) {
     return deposit((await db.query<Row>(`${select} where d.id = $1`, [id])).rows[0] as Row);
   }

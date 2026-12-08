@@ -9,6 +9,7 @@ import { type Db, migrate } from "./db.ts";
 import { record } from "./events.ts";
 import { readTeam } from "./handlers.ts";
 import { type Consumer, cancel, later } from "./scheduler.ts";
+import { type Vault, vault } from "./vault.ts";
 
 type Schema = z.ZodObject;
 
@@ -52,7 +53,9 @@ export async function loadPlugin(spec: string) {
 
 const cursor = (plugin: Plugin) => `plugin:${plugin.name}`;
 
-export async function startPlugins(db: Db, plugins: Plugin[]) {
+export type Plugins = { list: Plugin[]; vault?: Vault };
+
+export async function startPlugins(db: Db, plugins: Plugin[], key?: Buffer): Promise<Plugins> {
   const names = new Set<string>();
   for (const plugin of plugins) {
     if (!/^[a-z0-9][a-z0-9-]{0,38}$/.test(plugin.name) || names.has(plugin.name)) {
@@ -64,12 +67,16 @@ export async function startPlugins(db: Db, plugins: Plugin[]) {
         throw new Error(`Each of the ${plugin.name} plugin's settings needs a default, or to be optional`);
       }
     }
+    if (!key && [plugin.team, plugin.person].some((schema) => schema && secretsOf(schema).length)) {
+      throw new Error(`prq needs a secret key to keep the ${plugin.name} plugin's secrets`);
+    }
     if (plugin.migrations) await migrate(db, plugin.migrations, `${plugin.name}/`);
     await db.query(
       "insert into cursors (name, position) select $1, coalesce(max(id), 0) from events on conflict do nothing",
       [cursor(plugin)],
     );
   }
+  return { list: plugins, vault: key && vault(key) };
 }
 
 const scopes = {
@@ -78,13 +85,50 @@ const scopes = {
 } as const;
 type Scope = keyof typeof scopes;
 
-async function stored(db: Db, scope: Scope, owner: string, plugin: string) {
+function sealer({ vault }: Plugins) {
+  if (!vault) throw new Error("prq has no secret key to keep secrets with");
+  return vault;
+}
+
+function secretsIn(plugins: Plugins, scope: Scope, plugin: string) {
+  const schema = plugins.list.find((p) => p.name === plugin)?.[scope];
+  return schema ? secretsOf(schema) : [];
+}
+
+async function stored(db: Db, plugins: Plugins, scope: Scope, owner: string, plugin: string) {
   const { table, column } = scopes[scope];
   const rows = await db.query<{ data: Record<string, unknown> }>(
     `select data from ${table} where ${column} = $1 and plugin = $2`,
     [owner, plugin],
   );
-  return rows.rows[0]?.data ?? {};
+  const secret = secretsIn(plugins, scope, plugin);
+  const opened = Object.entries(rows.rows[0]?.data ?? {}).map(([key, value]) => {
+    if (!secret.includes(key)) return [key, value];
+    const plain = sealer(plugins).open(value);
+    if (plain === undefined) console.error(`prq: can't read the ${plugin} plugin's ${key} for ${owner}. Set it again.`);
+    return [key, plain];
+  });
+  return Object.fromEntries(opened.filter(([, value]) => value !== undefined));
+}
+
+async function store(
+  db: Db,
+  plugins: Plugins,
+  scope: Scope,
+  owner: string,
+  plugin: string,
+  data: Record<string, unknown>,
+) {
+  const secret = secretsIn(plugins, scope, plugin);
+  const sealed = Object.entries(data).map(([key, value]) =>
+    secret.includes(key) ? [key, sealer(plugins).seal(value)] : [key, value],
+  );
+  const { table, column } = scopes[scope];
+  await db.query(
+    `insert into ${table} (${column}, plugin, data) values ($1, $2, $3::jsonb)
+     on conflict (${column}, plugin) do update set data = $3::jsonb`,
+    [owner, plugin, JSON.stringify(Object.fromEntries(sealed))],
+  );
 }
 
 const schemaJson = (schema: Schema | undefined) =>
@@ -95,9 +139,9 @@ const secretsOf = (schema: Schema) =>
     .filter(([, field]) => field.secret === true)
     .map(([key]) => key);
 
-export function pluginHandlers(db: Db, plugins: Plugin[], member: (team: string, caller: string) => Promise<unknown>) {
+export function pluginHandlers(db: Db, plugins: Plugins, member: (team: string, caller: string) => Promise<unknown>) {
   function schemaOf(name: string, scope: Scope) {
-    const plugin = plugins.find((p) => p.name === name);
+    const plugin = plugins.list.find((p) => p.name === name);
     if (!plugin) throw new Failure(404, `There's no plugin named ${name}`);
     const schema = plugin[scope];
     if (!schema) throw new Failure(404, `${plugin.title} has no ${scopes[scope].label} settings`);
@@ -106,7 +150,7 @@ export function pluginHandlers(db: Db, plugins: Plugin[], member: (team: string,
 
   async function read(scope: Scope, owner: string, plugin: string) {
     const schema = schemaOf(plugin, scope);
-    const values = schema.parse(await stored(db, scope, owner, plugin)) as Record<string, unknown>;
+    const values = schema.parse(await stored(db, plugins, scope, owner, plugin)) as Record<string, unknown>;
     const secret = secretsOf(schema);
     return {
       plugin,
@@ -119,16 +163,11 @@ export function pluginHandlers(db: Db, plugins: Plugin[], member: (team: string,
     const schema = schemaOf(plugin, scope);
     const stranger = Object.keys(settings).find((key) => !(key in schema.shape));
     if (stranger) throw new Failure(400, `${plugin} has no setting named ${stranger}`);
-    const merged = { ...(await stored(db, scope, owner, plugin)), ...settings };
+    const merged = { ...(await stored(db, plugins, scope, owner, plugin)), ...settings };
     const next = Object.fromEntries(Object.entries(merged).filter(([, value]) => value !== null));
     const parsed = schema.safeParse(next);
     if (!parsed.success) throw new Failure(400, z.prettifyError(parsed.error));
-    const { table, column } = scopes[scope];
-    await db.query(
-      `insert into ${table} (${column}, plugin, data) values ($1, $2, $3::jsonb)
-       on conflict (${column}, plugin) do update set data = $3::jsonb`,
-      [owner, plugin, JSON.stringify(next)],
-    );
+    await store(db, plugins, scope, owner, plugin, next);
     const shown = await read(scope, owner, plugin);
     const inbox = scope === "team" ? { team: owner, person: null } : { team: null, person: owner };
     await record(db, { kind: "settings", ...inbox, by, ...shown });
@@ -137,7 +176,7 @@ export function pluginHandlers(db: Db, plugins: Plugin[], member: (team: string,
 
   return {
     async plugins() {
-      return plugins.map((p) => ({
+      return plugins.list.map((p) => ({
         name: p.name,
         title: p.title,
         team: schemaJson(p.team),
@@ -167,10 +206,12 @@ export function pluginHandlers(db: Db, plugins: Plugin[], member: (team: string,
   };
 }
 
-export function consumer(db: Db, plugin: Plugin): Consumer {
+export const consumers = (db: Db, plugins: Plugins) => plugins.list.map((plugin) => consumer(db, plugins, plugin));
+
+function consumer(db: Db, plugins: Plugins, plugin: Plugin): Consumer {
   const prefix = `${plugin.name}:`;
   const settings = (scope: Scope, owner: string) =>
-    stored(db, scope, owner, plugin.name).then((data) => (plugin[scope] ?? z.object({})).parse(data));
+    stored(db, plugins, scope, owner, plugin.name).then((data) => (plugin[scope] ?? z.object({})).parse(data));
   const context: Context = {
     db,
     team: (name) => readTeam(db, name),

@@ -58,8 +58,9 @@ function usage() {
     "      Sign in with GitHub, and save your token for the CLI and MCP",
     "  setup github [--url <server url>] [--public]",
     "      Create the GitHub App the prq server signs in and reads PRs with. --public lets other accounts install it.",
-    "  serve [--port 7788] [--host 127.0.0.1] [--data <dir>] [--github-app <file>] [--plugins a,b]",
-    "      Run the prq server, with the plugins named by package or path",
+    "  serve [--port 7788] [--host 127.0.0.1] [--data <dir>] [--github-app <file>] [--plugins a,b] [--secret-key <file>]",
+    "      Run the prq server, with the plugins named by package or path. It keeps their secrets with the key in",
+    `      --secret-key, or in ${join(home, "secret-key")}, which it makes the first time`,
     "  mcp",
     "      Serve every command as an MCP tool over stdio",
   );
@@ -101,13 +102,21 @@ async function main([command, ...args]: string[]) {
   }
   if (command === "serve") {
     const options = flags(args);
-    const { connect, loadApp, loadPlugin, serve } = await import("@prq/server");
+    const { connect, loadApp, loadPlugin, secretKey, serve } = await import("@prq/server");
+    const plugins = await Promise.all((options.plugins ?? "").split(",").filter(Boolean).map(loadPlugin));
+    const keyFile = options.secretKey ?? join(home, "secret-key");
+    const key = plugins.length ? await secretKey(keyFile, { create: !options.secretKey }) : undefined;
+    if (key?.made)
+      console.error(
+        `prq: made a secret key in ${keyFile}. Back it up: without it, prq can't read the plugins' secrets.`,
+      );
     const served = await serve({
       port: Number(options.port ?? 7788),
       host: options.host ?? "127.0.0.1",
       dataDir: options.data,
       github: connect(await loadApp(options.githubApp ?? appFile)),
-      plugins: await Promise.all((options.plugins ?? "").split(",").filter(Boolean).map(loadPlugin)),
+      plugins,
+      secretKey: key?.key,
     });
     return console.error(`prq is serving on ${served.url}`);
   }

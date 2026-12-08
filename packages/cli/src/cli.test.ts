@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdtemp } from "node:fs/promises";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -25,7 +26,13 @@ const prq = (...args: string[]) =>
 beforeAll(async () => {
   fake = await fakeGitHub();
   const home = await mkdtemp(join(tmpdir(), "prq-"));
-  const served = await serve({ port: 0, host: "127.0.0.1", github: fake.github, plugins: [echo] });
+  const served = await serve({
+    port: 0,
+    host: "127.0.0.1",
+    github: fake.github,
+    plugins: [echo],
+    secretKey: randomBytes(32),
+  });
   server = served.server;
   env = { PATH: process.env.PATH ?? "", PRQ_HOME: home, PRQ_URL: served.url };
   const login = await prq("login");

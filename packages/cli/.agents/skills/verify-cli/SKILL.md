@@ -33,6 +33,8 @@ Start `pnpm dev` as a background process. When it prints, it's ready, and it say
 - `PRQ_HOME=.scratch/dev/new bin/prq login` prints a code, then `Signed in as cy` with no browser, because the fake GitHub signs in the last user that `pnpm dev` signed in. It saves the token with mode 600, so `ls -l .scratch/dev/new/token` shows `-rw-------`.
 - `PRQ_TOKEN` wins over the token file.
 - A flag for a list takes its values split by commas, such as `--reviewers ana,bo`, and `--reviewers ""` sends an empty list. `bin/prq help` shows a list flag as `--reviewers a,b`.
+- A flag for an object takes JSON, such as `--settings '{"channel":"#web"}'`. Anything else exits 2 with an example. `bin/prq help` shows it as `--settings <json>`.
+- `bin/prq serve` with `--plugins` makes `secret-key` in `PRQ_HOME` the first time, with mode 600, and says to back it up. With `--secret-key <file>`, it reads that file, and exits 2 when the file isn't there. Run it with `PRQ_HOME` set to a folder under `.scratch`, so you don't touch `~/.config/prq`.
 - `bin/prq mcp` serves every operation as a tool. Drive it by piping JSON-RPC lines into it:
 
   ```sh

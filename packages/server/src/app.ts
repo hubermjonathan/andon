@@ -10,7 +10,7 @@ import type { Db } from "./db.ts";
 import { latest, visible, waker } from "./events.ts";
 import type { GitHub } from "./github.ts";
 import { handlers } from "./handlers.ts";
-import type { Plugin } from "./plugins.ts";
+import type { Plugins } from "./plugins.ts";
 
 type Status = 400 | 403 | 404 | 409 | 502;
 
@@ -52,7 +52,7 @@ const types: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 
-export function createApp(db: Db, github: GitHub, web?: string, plugins: Plugin[] = []) {
+export function createApp(db: Db, github: GitHub, web?: string, plugins?: Plugins) {
   const app = new Hono<{ Variables: { caller: string } }>();
   app.onError((error, c) => {
     if (error instanceof Failure) return c.json({ error: error.message }, error.status);
