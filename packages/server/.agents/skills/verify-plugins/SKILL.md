@@ -51,4 +51,4 @@ Record each command and its output, trimmed to the lines that show the result.
 - prq stores a secret as it is in the database, and never sends it back, on the API or on the event stream. A plugin reads it with `context.teamSettings` or `context.personSettings`.
 - A plugin reads events from its own cursor, `plugin:<name>`. The first time the server loads a plugin, its cursor starts at the latest event, so the plugin skips what came before.
 - prq records a plugin's migrations as `<plugin>/<file>` in the `migrations` table, and prefixes its job keys and kinds with `<plugin>:`. Name a plugin's tables after it, such as `echo_posts`.
-- One plugin's failure doesn't stop the others. An event a plugin fails on stays unread, and the plugin gets it again at each tick until it succeeds. A failed job is gone. The server's output has each error.
+- One plugin's failure doesn't stop the others. An event a plugin fails on stays unread, and the plugin gets it again at each tick until it succeeds. A failed job is gone. A job for a plugin the server didn't load waits until it loads that plugin again. The server's output has each error.

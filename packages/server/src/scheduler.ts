@@ -44,8 +44,9 @@ export async function run(db: Db, consumers: Consumer[], now: Date) {
     ...consumers.map((consumer) => consumer.jobs ?? {}),
   );
   const due = await db.query<{ key: string; kind: string; data: object }>(
-    "with due as (delete from jobs where run_at <= $1 returning key, kind, data, run_at) select * from due order by run_at",
-    [now],
+    `with due as (delete from jobs where run_at <= $1 and kind = any($2) returning key, kind, data, run_at)
+     select * from due order by run_at`,
+    [now, Object.keys(jobs)],
   );
   for (const job of due.rows) await jobs[job.kind]?.(job.data, now).catch(failed(`the job ${job.key}`));
 }

@@ -592,6 +592,14 @@ describe("plugins", () => {
     expect(posts.rows).toEqual([{ deposit: 1, team: "web", channel: "#web", token_set: true }]);
   });
 
+  test("a job waits while its plugin isn't loaded", async () => {
+    await as("ana")("deposit", { url: pr(1), team: "web" });
+    await run(db, [consumer(db, { ...echo, jobs: {} }), notifier(db)], new Date());
+    expect((await db.query("select key from jobs")).rows).toEqual([{ key: "echo:post:1" }]);
+    await tick();
+    expect((await db.query("select deposit from echo_posts")).rows).toEqual([{ deposit: 1 }]);
+  });
+
   test("a plugin starts at the latest event, so it skips what came before it", async () => {
     await db.query("delete from cursors where name = 'plugin:echo'");
     await as("ana")("deposit", { url: pr(1), team: "web" });
